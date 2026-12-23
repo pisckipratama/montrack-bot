@@ -1,0 +1,28 @@
+{
+  "name": "lets-finfreedom",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bot Telegram pencatat cashflow ke Google Sheets",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "setup": "node --env-file-if-exists=.env src/setup.ts",
+    "coba": "node --env-file-if-exists=.env src/coba.ts",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@googleapis/sheets": "^18.3.0",
+    "grammy": "^1.48.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12"
+  }
+}
