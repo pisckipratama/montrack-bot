@@ -1,0 +1,7 @@
+threshold: medium
+
+fileignoreconfig:
+- filename: .env.example
+  checksum: 5fb7c52bdef91b68baddca57eb98e8a73c30fab77e789585c5a18f4eb911f37c
+- filename: package-lock.json
+  checksum: fd21a0a0bf2d2b9acbceff09a00fe855f2a1eef5f2fab9ac944307b05062ad42
