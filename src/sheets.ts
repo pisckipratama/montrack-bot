@@ -1,66 +1,66 @@
 import { auth, sheets, type sheets_v4 } from "@googleapis/sheets";
-import type { Aset, Kategori, Penyimpanan, Perubahan, PosAnggaran, Rekening, SumberDana, Tipe, Transaksi } from "./model.ts";
-import { dariSerial, keSerial, waktuKeSerial } from "./tanggal.ts";
+import type { Asset, Category, Storage, TransactionChanges, BudgetItem, Account, FundSource, TransactionType, Transaction } from "./model.ts";
+import { fromSerial, toSerial, timeToSerial } from "./date.ts";
 
-export const TAB_TRANSAKSI = "Transaksi";
-export const TAB_KATEGORI = "Kategori";
-export const TAB_GAJIAN = "Gajian";
-export const TAB_REKENING = "Rekening";
-export const TAB_ANGGARAN = "Anggaran";
-export const TAB_ASET = "Aset";
-export const KOLOM_TRANSAKSI = [
+export const TRANSACTION_TAB = "Transaksi";
+export const CATEGORY_TAB = "Kategori";
+export const PAYDAY_TAB = "Gajian";
+export const ACCOUNT_TAB = "Rekening";
+export const BUDGET_TAB = "Anggaran";
+export const ASSET_TAB = "Aset";
+export const TRANSACTION_COLUMNS = [
   "id", "tanggal", "tipe", "jumlah", "kategori", "deskripsi",
   "sumber_dana", "dicatat_oleh", "sumber", "telegram_file_id", "dibuat_pada", "rekening",
 ];
-export const KOLOM_REKENING = ["nama", "jenis", "keterangan", "kata_kunci"];
-export const KOLOM_ANGGARAN = ["kategori", "pos", "jumlah", "rekening", "penerima", "berlaku_mulai", "kantong", "transfer_terakhir"];
-export const KOLOM_ASET = ["id", "tanggal", "kategori", "nama", "lokasi", "nilai", "keterangan", "dicatat_oleh", "dibuat_pada"];
-export const KOLOM_KATEGORI = ["nama", "tipe", "kelompok", "jenis", "keterangan", "rekening", "kata_kunci"];
-export const KOLOM_GAJIAN = ["tanggal_gajian", "keterangan"];
+export const ACCOUNT_COLUMNS = ["nama", "jenis", "keterangan", "kata_kunci"];
+export const BUDGET_COLUMNS = ["kategori", "pos", "jumlah", "rekening", "penerima", "berlaku_mulai", "kantong", "transfer_terakhir"];
+export const ASSET_COLUMNS = ["id", "tanggal", "kategori", "nama", "lokasi", "nilai", "keterangan", "dicatat_oleh", "dibuat_pada"];
+export const CATEGORY_COLUMNS = ["nama", "tipe", "kelompok", "jenis", "keterangan", "rekening", "kata_kunci"];
+export const PAYDAY_COLUMNS = ["tanggal_gajian", "keterangan"];
 
-const TIPE: readonly string[] = ["pengeluaran", "pemasukan", "tabungan"];
-const CACHE_KATEGORI_MS = 60_000;
+const TRANSACTION_TYPES: readonly string[] = ["pengeluaran", "pemasukan", "tabungan"];
+const CACHE_TTL_MS = 60_000;
 /** Tombol Telegram hanya memuat 64 byte, termasuk id transaksi. */
-const MAKS_BYTE_KATEGORI = 30;
+const MAX_NAME_BYTES = 30;
 
-export function buatKlienSheets(): sheets_v4.Sheets {
-  const kredensial = new auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/spreadsheets"] });
-  return sheets({ version: "v4", auth: kredensial, timeout: 15_000 });
+export function createSheetsClient(): sheets_v4.Sheets {
+  const credentials = new auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/spreadsheets"] });
+  return sheets({ version: "v4", auth: credentials, timeout: 15_000 });
 }
 
-function keBaris(t: Transaksi): (string | number)[] {
+function toRow(t: Transaction): (string | number)[] {
   return [
-    t.id, keSerial(t.tanggal), t.tipe, t.jumlah, t.kategori, t.deskripsi,
-    t.sumberDana, t.dicatatOleh, t.sumber, "", waktuKeSerial(t.dibuatPada), t.rekening,
+    t.id, toSerial(t.date), t.type, t.amount, t.category, t.description,
+    t.fundSource, t.recordedBy, t.source, "", timeToSerial(t.createdAt), t.account,
   ];
 }
 
-function dariBaris(b: unknown[]): Transaksi | null {
-  const [id, tanggal, tipe, jumlah, kategori, deskripsi, sumberDana, oleh, sumber, , , rekening] = b;
-  if (typeof tanggal !== "number" || typeof jumlah !== "number" || !TIPE.includes(String(tipe)) || !kategori) return null;
+function fromRow(b: unknown[]): Transaction | null {
+  const [id, date, type, amount, category, description, fundSource, recordedBy, source, , , account] = b;
+  if (typeof date !== "number" || typeof amount !== "number" || !TRANSACTION_TYPES.includes(String(type)) || !category) return null;
   return {
     id: String(id ?? ""),
-    tanggal: dariSerial(tanggal),
-    tipe: tipe as Tipe,
-    jumlah,
-    kategori: String(kategori),
-    deskripsi: String(deskripsi ?? ""),
-    sumberDana: (sumberDana === "tabungan" ? "tabungan" : "bulanan") satisfies SumberDana,
-    rekening: String(rekening ?? "").trim(),
-    dicatatOleh: String(oleh ?? ""),
-    sumber: sumber === "struk" ? "struk" : "teks",
-    dibuatPada: 0,
+    date: fromSerial(date),
+    type: type as TransactionType,
+    amount,
+    category: String(category),
+    description: String(description ?? ""),
+    fundSource: (fundSource === "tabungan" ? "tabungan" : "bulanan") satisfies FundSource,
+    account: String(account ?? "").trim(),
+    recordedBy: String(recordedBy ?? ""),
+    source: source === "struk" ? "struk" : "teks",
+    createdAt: 0,
   };
 }
 
-const keDaftar = (x: unknown) => String(x ?? "").toLowerCase().split(",").map((k) => k.trim()).filter(Boolean);
+const toList = (x: unknown) => String(x ?? "").toLowerCase().split(",").map((k) => k.trim()).filter(Boolean);
 
-export class SheetsPenyimpanan implements Penyimpanan {
+export class SheetsStorage implements Storage {
   readonly #api: sheets_v4.Sheets;
   readonly #spreadsheetId: string;
-  #cache: { isi: Kategori[]; sampai: number } | null = null;
-  #cacheRekening: { isi: Rekening[]; sampai: number } | null = null;
-  #antrean: Promise<unknown> = Promise.resolve();
+  #cache: { items: Category[]; expiresAt: number } | null = null;
+  #accountCache: { items: Account[]; expiresAt: number } | null = null;
+  #queue: Promise<unknown> = Promise.resolve();
 
   constructor(api: sheets_v4.Sheets, spreadsheetId: string) {
     this.#api = api;
@@ -68,13 +68,13 @@ export class SheetsPenyimpanan implements Penyimpanan {
   }
 
   /** Perubahan dijalankan satu per satu supaya nomor baris tidak bergeser di tengah jalan. */
-  #bergiliran<T>(kerja: () => Promise<T>): Promise<T> {
-    const hasil = this.#antrean.then(kerja);
-    this.#antrean = hasil.catch(() => {});
-    return hasil;
+  #runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.#queue.then(task);
+    this.#queue = result.catch(() => {});
+    return result;
   }
 
-  async #baca(range: string): Promise<unknown[][]> {
+  async #read(range: string): Promise<unknown[][]> {
     const r = await this.#api.spreadsheets.values.get({
       spreadsheetId: this.#spreadsheetId,
       range,
@@ -85,68 +85,68 @@ export class SheetsPenyimpanan implements Penyimpanan {
   }
 
   /** Nomor baris sheet (mulai dari 1), atau null. */
-  async #nomorBaris(id: string, tab = TAB_TRANSAKSI): Promise<number | null> {
-    const i = (await this.#baca(`${tab}!A:A`)).findIndex((b) => b[0] === id);
+  async #findRowNumber(id: string, tab = TRANSACTION_TAB): Promise<number | null> {
+    const i = (await this.#read(`${tab}!A:A`)).findIndex((b) => b[0] === id);
     return i < 1 ? null : i + 1;
   }
 
-  async kategori(): Promise<Kategori[]> {
-    if (this.#cache && this.#cache.sampai > Date.now()) return this.#cache.isi;
-    const isi: Kategori[] = [];
-    for (const [i, b] of (await this.#baca(`${TAB_KATEGORI}!A2:G`)).entries()) {
-      const nama = String(b[0] ?? "").trim();
-      const tipe = String(b[1] ?? "").trim().toLowerCase();
-      if (!nama) continue;
-      if (!TIPE.includes(tipe)) throw new Error(`Tab Kategori baris ${i + 2}: tipe "${tipe}" tidak dikenal`);
-      if (Buffer.byteLength(nama) > MAKS_BYTE_KATEGORI) throw new Error(`Tab Kategori baris ${i + 2}: nama terlalu panjang`);
-      isi.push({
-        nama, tipe: tipe as Tipe, kelompok: String(b[2] ?? ""), keterangan: String(b[4] ?? ""), rekening: String(b[5] ?? "").trim(),
-        kataKunci: keDaftar(b[6]),
+  async getCategories(): Promise<Category[]> {
+    if (this.#cache && this.#cache.expiresAt > Date.now()) return this.#cache.items;
+    const items: Category[] = [];
+    for (const [i, b] of (await this.#read(`${CATEGORY_TAB}!A2:G`)).entries()) {
+      const name = String(b[0] ?? "").trim();
+      const type = String(b[1] ?? "").trim().toLowerCase();
+      if (!name) continue;
+      if (!TRANSACTION_TYPES.includes(type)) throw new Error(`Tab Kategori baris ${i + 2}: tipe "${type}" tidak dikenal`);
+      if (Buffer.byteLength(name) > MAX_NAME_BYTES) throw new Error(`Tab Kategori baris ${i + 2}: nama terlalu panjang`);
+      items.push({
+        name, type: type as TransactionType, group: String(b[2] ?? ""), notes: String(b[4] ?? ""), account: String(b[5] ?? "").trim(),
+        keywords: toList(b[6]),
       });
     }
-    if (isi.length === 0) throw new Error("Tab Kategori kosong. Jalankan: npm run setup");
-    this.#cache = { isi, sampai: Date.now() + CACHE_KATEGORI_MS };
-    return isi;
+    if (items.length === 0) throw new Error("Tab Kategori kosong. Jalankan: npm run setup");
+    this.#cache = { items, expiresAt: Date.now() + CACHE_TTL_MS };
+    return items;
   }
 
-  async gajian(): Promise<string[]> {
-    const hasil: string[] = [];
-    for (const [i, [tanggal]] of (await this.#baca(`${TAB_GAJIAN}!A2:A`)).entries()) {
-      if (tanggal === undefined || tanggal === null || tanggal === "") continue;
-      if (typeof tanggal !== "number") throw new Error(`Tab ${TAB_GAJIAN} baris ${i + 2}: "${tanggal}" bukan tanggal`);
-      hasil.push(dariSerial(tanggal));
+  async getPaydays(): Promise<string[]> {
+    const result: string[] = [];
+    for (const [i, [date]] of (await this.#read(`${PAYDAY_TAB}!A2:A`)).entries()) {
+      if (date === undefined || date === null || date === "") continue;
+      if (typeof date !== "number") throw new Error(`Tab ${PAYDAY_TAB} baris ${i + 2}: "${date}" bukan tanggal`);
+      result.push(fromSerial(date));
     }
-    return hasil;
+    return result;
   }
 
-  async semua() {
-    const transaksi: Transaksi[] = [];
-    const barisRusak: number[] = [];
-    for (const [i, b] of (await this.#baca(`${TAB_TRANSAKSI}!A2:L`)).entries()) {
+  async getAll() {
+    const transactions: Transaction[] = [];
+    const invalidRows: number[] = [];
+    for (const [i, b] of (await this.#read(`${TRANSACTION_TAB}!A2:L`)).entries()) {
       if (b.every((x) => x === "" || x === null)) continue;
-      const t = dariBaris(b);
-      if (t) transaksi.push(t);
-      else barisRusak.push(i + 2);
+      const t = fromRow(b);
+      if (t) transactions.push(t);
+      else invalidRows.push(i + 2);
     }
-    return { transaksi, barisRusak };
+    return { transactions, invalidRows };
   }
 
-  async cari(id: string) {
-    const baris = await this.#nomorBaris(id);
-    if (!baris) return null;
-    return dariBaris((await this.#baca(`${TAB_TRANSAKSI}!A${baris}:L${baris}`))[0] ?? []);
+  async findTransaction(id: string) {
+    const rowNumber = await this.#findRowNumber(id);
+    if (!rowNumber) return null;
+    return fromRow((await this.#read(`${TRANSACTION_TAB}!A${rowNumber}:L${rowNumber}`))[0] ?? []);
   }
 
-  async sudahAda(awalanId: string) {
-    return (await this.#baca(`${TAB_TRANSAKSI}!A:A`)).some((b) => String(b[0] ?? "").startsWith(awalanId));
+  async existsByPrefix(idPrefix: string) {
+    return (await this.#read(`${TRANSACTION_TAB}!A:A`)).some((b) => String(b[0] ?? "").startsWith(idPrefix));
   }
 
-  tambah(transaksi: Transaksi[]) {
-    return this.#bergiliran(() => this.#tambahBaris(`${TAB_TRANSAKSI}!A:L`, transaksi.map(keBaris), () => this.#nomorBaris(transaksi[0]!.id)));
+  addTransactions(transactions: Transaction[]) {
+    return this.#runExclusive(() => this.#appendRows(`${TRANSACTION_TAB}!A:L`, transactions.map(toRow), () => this.#findRowNumber(transactions[0]!.id)));
   }
 
-  async #tambahBaris(range: string, values: (string | number)[][], sudahTertulis: () => Promise<unknown>) {
-    const kirim = () =>
+  async #appendRows(range: string, values: (string | number)[][], isWritten: () => Promise<unknown>) {
+    const send = () =>
       this.#api.spreadsheets.values.append({
         spreadsheetId: this.#spreadsheetId,
         range,
@@ -155,138 +155,138 @@ export class SheetsPenyimpanan implements Penyimpanan {
         requestBody: { values },
       });
     try {
-      await kirim();
+      await send();
     } catch {
       // Jawaban bisa hilang walaupun data sudah tertulis, jadi cek dulu sebelum mengulang.
-      if (!(await sudahTertulis())) await kirim();
+      if (!(await isWritten())) await send();
     }
   }
 
-  ubah(id: string, p: Perubahan) {
-    return this.#bergiliran(async () => {
-      const baris = await this.#nomorBaris(id);
-      if (!baris) return null;
+  updateTransaction(id: string, p: TransactionChanges) {
+    return this.#runExclusive(async () => {
+      const rowNumber = await this.#findRowNumber(id);
+      if (!rowNumber) return null;
       const data: sheets_v4.Schema$ValueRange[] = [];
-      const isi = (kolom: string, nilai: string | number) =>
-        data.push({ range: `${TAB_TRANSAKSI}!${kolom}${baris}`, values: [[nilai]] });
-      if (p.tanggal !== undefined) isi("B", keSerial(p.tanggal));
-      if (p.jumlah !== undefined) isi("D", p.jumlah);
-      if (p.rekening !== undefined) isi("L", p.rekening);
-      if (p.kategori) {
-        isi("C", p.kategori.tipe);
-        isi("E", p.kategori.nama);
-        if (p.kategori.tipe !== "pengeluaran") isi("G", "bulanan");
+      const setCell = (column: string, value: string | number) =>
+        data.push({ range: `${TRANSACTION_TAB}!${column}${rowNumber}`, values: [[value]] });
+      if (p.date !== undefined) setCell("B", toSerial(p.date));
+      if (p.amount !== undefined) setCell("D", p.amount);
+      if (p.account !== undefined) setCell("L", p.account);
+      if (p.category) {
+        setCell("C", p.category.type);
+        setCell("E", p.category.name);
+        if (p.category.type !== "pengeluaran") setCell("G", "bulanan");
       }
       await this.#api.spreadsheets.values.batchUpdate({
         spreadsheetId: this.#spreadsheetId,
         requestBody: { valueInputOption: "RAW", data },
       });
-      return dariBaris((await this.#baca(`${TAB_TRANSAKSI}!A${baris}:L${baris}`))[0] ?? []);
+      return fromRow((await this.#read(`${TRANSACTION_TAB}!A${rowNumber}:L${rowNumber}`))[0] ?? []);
     });
   }
 
-  hapus(id: string) {
-    return this.#hapusBaris(id, TAB_TRANSAKSI);
+  deleteTransaction(id: string) {
+    return this.#deleteRow(id, TRANSACTION_TAB);
   }
 
-  hapusAset(id: string) {
-    return this.#hapusBaris(id, TAB_ASET);
+  deleteAsset(id: string) {
+    return this.#deleteRow(id, ASSET_TAB);
   }
 
-  async rekening(): Promise<Rekening[]> {
-    if (this.#cacheRekening && this.#cacheRekening.sampai > Date.now()) return this.#cacheRekening.isi;
-    const isi: Rekening[] = [];
-    for (const [i, b] of (await this.#baca(`${TAB_REKENING}!A2:D`)).entries()) {
-      const nama = String(b[0] ?? "").trim();
-      if (!nama) continue;
-      if (Buffer.byteLength(nama) > MAKS_BYTE_KATEGORI) throw new Error(`Tab ${TAB_REKENING} baris ${i + 2}: nama terlalu panjang`);
-      isi.push({ nama, kataKunci: keDaftar(b[3]) });
+  async getAccounts(): Promise<Account[]> {
+    if (this.#accountCache && this.#accountCache.expiresAt > Date.now()) return this.#accountCache.items;
+    const items: Account[] = [];
+    for (const [i, b] of (await this.#read(`${ACCOUNT_TAB}!A2:D`)).entries()) {
+      const name = String(b[0] ?? "").trim();
+      if (!name) continue;
+      if (Buffer.byteLength(name) > MAX_NAME_BYTES) throw new Error(`Tab ${ACCOUNT_TAB} baris ${i + 2}: nama terlalu panjang`);
+      items.push({ name, keywords: toList(b[3]) });
     }
-    this.#cacheRekening = { isi, sampai: Date.now() + CACHE_KATEGORI_MS };
-    return isi;
+    this.#accountCache = { items, expiresAt: Date.now() + CACHE_TTL_MS };
+    return items;
   }
 
-  async #barisAnggaran() {
-    return (await this.#baca(`${TAB_ANGGARAN}!A2:H`)).map((b, i) => ({ nomor: i + 2, kategori: String(b[0] ?? "").trim(), isi: b, jumlah: b[2], mulai: b[5] }));
+  async #budgetRows() {
+    return (await this.#read(`${BUDGET_TAB}!A2:H`)).map((b, i) => ({ rowNumber: i + 2, category: String(b[0] ?? "").trim(), cells: b, amount: b[2], start: b[5] }));
   }
 
-  async anggaran(): Promise<PosAnggaran[]> {
-    return (await this.#barisAnggaran()).flatMap(({ nomor, isi, kategori, jumlah, mulai }) =>
-      kategori && typeof jumlah === "number" && jumlah >= 0 && typeof mulai === "number"
+  async getBudgetItems(): Promise<BudgetItem[]> {
+    return (await this.#budgetRows()).flatMap(({ rowNumber, cells, category, amount, start }) =>
+      category && typeof amount === "number" && amount >= 0 && typeof start === "number"
         ? [{
-            kategori, jumlah, berlakuMulai: dariSerial(mulai), pos: String(isi[1] ?? ""), rekening: String(isi[3] ?? ""), penerima: String(isi[4] ?? ""),
-            kantong: String(isi[6] ?? ""), transfer: typeof isi[7] === "number" ? dariSerial(isi[7]) : null, nomor,
+            category, amount, effectiveFrom: fromSerial(start), item: String(cells[1] ?? ""), account: String(cells[3] ?? ""), recipient: String(cells[4] ?? ""),
+            pocket: String(cells[6] ?? ""), transfer: typeof cells[7] === "number" ? fromSerial(cells[7]) : null, rowNumber,
           }]
         : [],
     );
   }
 
-  tandaiTransfer(pos: PosAnggaran, tanggal: string | null) {
-    return this.#bergiliran(async () => {
-      const kini = (await this.anggaran()).find((p) => p.nomor === pos.nomor);
-      if (!kini || kini.kategori !== pos.kategori || kini.pos !== pos.pos || kini.berlakuMulai !== pos.berlakuMulai) return false;
+  markTransferred(budgetItem: BudgetItem, date: string | null) {
+    return this.#runExclusive(async () => {
+      const current = (await this.getBudgetItems()).find((p) => p.rowNumber === budgetItem.rowNumber);
+      if (!current || current.category !== budgetItem.category || current.item !== budgetItem.item || current.effectiveFrom !== budgetItem.effectiveFrom) return false;
       await this.#api.spreadsheets.values.update({
-        spreadsheetId: this.#spreadsheetId, range: `${TAB_ANGGARAN}!H${pos.nomor}`, valueInputOption: "RAW",
-        requestBody: { values: [[tanggal ? keSerial(tanggal) : ""]] },
+        spreadsheetId: this.#spreadsheetId, range: `${BUDGET_TAB}!H${budgetItem.rowNumber}`, valueInputOption: "RAW",
+        requestBody: { values: [[date ? toSerial(date) : ""]] },
       });
       return true;
     });
   }
 
-  aturAnggaran(kategori: string, jumlah: number, periode: { mulai: string; akhir: string }) {
-    return this.#bergiliran(async () => {
-      const milik = (await this.#barisAnggaran()).filter((b) => b.kategori === kategori && typeof b.mulai === "number" && b.mulai <= keSerial(periode.akhir));
-      const terbaru = Math.max(0, ...milik.map((b) => b.mulai as number));
-      const berlaku = milik.filter((b) => b.mulai === terbaru);
-      if (berlaku.length > 1) return false;
-      const lama = berlaku[0];
-      if (lama && terbaru >= keSerial(periode.mulai)) {
+  setBudget(category: string, amount: number, period: { start: string; end: string }) {
+    return this.#runExclusive(async () => {
+      const categoryRows = (await this.#budgetRows()).filter((b) => b.category === category && typeof b.start === "number" && b.start <= toSerial(period.end));
+      const latestStart = Math.max(0, ...categoryRows.map((b) => b.start as number));
+      const activeRows = categoryRows.filter((b) => b.start === latestStart);
+      if (activeRows.length > 1) return false;
+      const activeRow = activeRows[0];
+      if (activeRow && latestStart >= toSerial(period.start)) {
         await this.#api.spreadsheets.values.update({
-          spreadsheetId: this.#spreadsheetId, range: `${TAB_ANGGARAN}!C${lama.nomor}`, valueInputOption: "RAW", requestBody: { values: [[jumlah]] },
+          spreadsheetId: this.#spreadsheetId, range: `${BUDGET_TAB}!C${activeRow.rowNumber}`, valueInputOption: "RAW", requestBody: { values: [[amount]] },
         });
         return true;
       }
       // Periode lama tetap memakai angka lamanya, jadi perubahan ditulis sebagai baris baru.
-      const [, pos = "", , rekening = "", penerima = "", , kantong = ""] = (lama?.isi ?? []) as string[];
-      const mulai = keSerial(periode.mulai);
-      await this.#tambahBaris(`${TAB_ANGGARAN}!A:H`, [[kategori, pos, jumlah, rekening, penerima, mulai, kantong, ""]], async () =>
-        (await this.#barisAnggaran()).some((b) => b.kategori === kategori && b.mulai === mulai));
+      const [, itemName = "", , account = "", recipient = "", , pocket = ""] = (activeRow?.cells ?? []) as string[];
+      const start = toSerial(period.start);
+      await this.#appendRows(`${BUDGET_TAB}!A:H`, [[category, itemName, amount, account, recipient, start, pocket, ""]], async () =>
+        (await this.#budgetRows()).some((b) => b.category === category && b.start === start));
       return true;
     });
   }
 
-  async aset(): Promise<Aset[]> {
-    return (await this.#baca(`${TAB_ASET}!A2:I`)).flatMap(([id, tanggal, kategori, nama, lokasi, nilai, keterangan, oleh]) =>
-      typeof tanggal === "number" && typeof nilai === "number"
+  async getAssets(): Promise<Asset[]> {
+    return (await this.#read(`${ASSET_TAB}!A2:I`)).flatMap(([id, date, category, name, location, value, notes, recordedBy]) =>
+      typeof date === "number" && typeof value === "number"
         ? [{
-            id: String(id ?? ""), tanggal: dariSerial(tanggal), kategori: String(kategori ?? ""), nama: String(nama ?? ""), lokasi: String(lokasi ?? ""),
-            nilai, keterangan: String(keterangan ?? ""), dicatatOleh: String(oleh ?? ""), dibuatPada: 0,
+            id: String(id ?? ""), date: fromSerial(date), category: String(category ?? ""), name: String(name ?? ""), location: String(location ?? ""),
+            value, notes: String(notes ?? ""), recordedBy: String(recordedBy ?? ""), createdAt: 0,
           }]
         : [],
     );
   }
 
-  tambahAset(aset: Aset[]) {
-    return this.#bergiliran(async () => {
-      const ada = () => this.#nomorBaris(aset[0]!.id, TAB_ASET);
-      if (await ada()) return false;
-      const isi = aset.map((a) => [a.id, keSerial(a.tanggal), a.kategori, a.nama, a.lokasi, a.nilai, a.keterangan, a.dicatatOleh, waktuKeSerial(a.dibuatPada)]);
-      await this.#tambahBaris(`${TAB_ASET}!A:I`, isi, ada);
+  addAssets(assets: Asset[]) {
+    return this.#runExclusive(async () => {
+      const exists = () => this.#findRowNumber(assets[0]!.id, ASSET_TAB);
+      if (await exists()) return false;
+      const rows = assets.map((a) => [a.id, toSerial(a.date), a.category, a.name, a.location, a.value, a.notes, a.recordedBy, timeToSerial(a.createdAt)]);
+      await this.#appendRows(`${ASSET_TAB}!A:I`, rows, exists);
       return true;
     });
   }
 
-  #hapusBaris(id: string, tab: string) {
-    return this.#bergiliran(async () => {
-      const baris = await this.#nomorBaris(id, tab);
-      if (!baris) return false;
+  #deleteRow(id: string, tab: string) {
+    return this.#runExclusive(async () => {
+      const rowNumber = await this.#findRowNumber(id, tab);
+      if (!rowNumber) return false;
       const info = await this.#api.spreadsheets.get({ spreadsheetId: this.#spreadsheetId, fields: "sheets.properties" });
       const sheetId = info.data.sheets?.find((s) => s.properties?.title === tab)?.properties?.sheetId;
       if (sheetId === undefined || sheetId === null) throw new Error(`Tab ${tab} tidak ditemukan`);
       await this.#api.spreadsheets.batchUpdate({
         spreadsheetId: this.#spreadsheetId,
         requestBody: {
-          requests: [{ deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: baris - 1, endIndex: baris } } }],
+          requests: [{ deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: rowNumber - 1, endIndex: rowNumber } } }],
         },
       });
       return true;

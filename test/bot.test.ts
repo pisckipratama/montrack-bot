@@ -1,234 +1,234 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { buatBot } from "../src/bot.ts";
-import type { Temuan } from "../src/ekstraktor.ts";
-import { KATEGORI, kat, MemoriPenyimpanan, pos } from "./bantu.ts";
+import { createBot } from "../src/bot.ts";
+import type { Finding } from "../src/extractor.ts";
+import { CATEGORIES, categoryByName, InMemoryStorage, makeBudgetItem } from "./helpers.ts";
 
-const GRUP = -100;
-const DETIK = Date.UTC(2027, 0, 6, 3) / 1000;
+const GROUP_ID = -100;
+const NOW_SECONDS = Date.UTC(2027, 0, 6, 3) / 1000;
 const BOT = { id: 99, is_bot: true, first_name: "Bot", username: "uji_bot" } as any;
-let simpan: MemoriPenyimpanan;
-let kirim: { method: string; p: any }[];
-let hasilAi: Temuan[];
-let teksAi: string[];
-let ragu: boolean;
-let bot: ReturnType<typeof buatBot>;
-let no = 0;
+let store: InMemoryStorage;
+let sent: { method: string; p: any }[];
+let aiFindings: Finding[];
+let aiInputs: string[];
+let isUncertain: boolean;
+let bot: ReturnType<typeof createBot>;
+let sequence = 0;
 
-const temuan = (x: Partial<Temuan> = {}): Temuan =>
-  ({ deskripsi: "beli batagor", jumlah: 10000, kategori: kat("Food"), tanggal: "2027-01-06", sumberDana: "bulanan", peringatan: [], ...x });
-const pesan = (text: string, x: object = {}) => ({
-  message_id: ++no, date: DETIK, chat: { id: GRUP, type: "supergroup", title: "G" },
+const makeFinding = (x: Partial<Finding> = {}): Finding =>
+  ({ description: "beli batagor", amount: 10000, category: categoryByName("Food"), date: "2027-01-06", fundSource: "bulanan", warnings: [], ...x });
+const makeMessage = (text: string, x: object = {}) => ({
+  message_id: ++sequence, date: NOW_SECONDS, chat: { id: GROUP_ID, type: "supergroup", title: "G" },
   from: { id: 1, is_bot: false, first_name: "Ani" }, text,
   ...(text.startsWith("/") ? { entities: [{ type: "bot_command", offset: 0, length: text.length }] } : {}), ...x,
 });
-const chat = (text: string, x: object = {}) => bot.handleUpdate({ update_id: ++no, message: pesan(text, x) } as any);
-const balasBot = (asal: string, text: string) => chat(text, { reply_to_message: pesan(asal, { from: BOT }) });
-const tekan = (data: string) => bot.handleUpdate({
-  update_id: ++no,
-  callback_query: { id: "c", chat_instance: "i", data, from: { id: 1, is_bot: false, first_name: "Ani" }, message: pesan("kartu", { from: BOT }) },
+const chat = (text: string, x: object = {}) => bot.handleUpdate({ update_id: ++sequence, message: makeMessage(text, x) } as any);
+const replyToBot = (repliedText: string, text: string) => chat(text, { reply_to_message: makeMessage(repliedText, { from: BOT }) });
+const pressButton = (data: string) => bot.handleUpdate({
+  update_id: ++sequence,
+  callback_query: { id: "c", chat_instance: "i", data, from: { id: 1, is_bot: false, first_name: "Ani" }, message: makeMessage("kartu", { from: BOT }) },
 } as any);
-const teks = () => kirim.filter((k) => k.method === "sendMessage").map((k) => k.p.text as string);
-const tombolTerakhir = () => kirim.findLast((k) => k.p.reply_markup?.inline_keyboard)!.p.reply_markup.inline_keyboard.flat() as { text: string; callback_data: string }[];
+const sentTexts = () => sent.filter((k) => k.method === "sendMessage").map((k) => k.p.text as string);
+const lastButtons = () => sent.findLast((k) => k.p.reply_markup?.inline_keyboard)!.p.reply_markup.inline_keyboard.flat() as { text: string; callback_data: string }[];
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  simpan = new MemoriPenyimpanan();
-  kirim = []; teksAi = []; ragu = false; hasilAi = [temuan()];
-  bot = buatBot({
-    token: "1:a", allowedChatId: GRUP, penyimpanan: simpan, botInfo: BOT,
-    ekstraktor: { ekstrak: async (t) => (teksAi.push(t), { temuan: hasilAi, ragu }) },
+  store = new InMemoryStorage();
+  sent = []; aiInputs = []; isUncertain = false; aiFindings = [makeFinding()];
+  bot = createBot({
+    token: "1:a", allowedChatId: GROUP_ID, storage: store, botInfo: BOT,
+    extractor: { extract: async (t) => (aiInputs.push(t), { findings: aiFindings, isUncertain }) },
   });
-  bot.api.config.use(async (_prev, method, p) => (kirim.push({ method, p }), { ok: true, result: true } as any));
+  bot.api.config.use(async (_prev, method, p) => (sent.push({ method, p }), { ok: true, result: true } as any));
 });
 
 test("mencatat dan membalas dengan tombol", async () => {
   await chat("10.000 buat beli batagor");
-  expect(simpan.isi).toMatchObject([{ jumlah: 10000, tipe: "pengeluaran", kategori: "Food", dicatatOleh: "Ani", tanggal: "2027-01-06" }]);
-  expect(teks()[0]).toContain("Rp10.000 · Food");
-  expect(tombolTerakhir().map((t) => t.text)).toEqual(["✏️ Ubah", "💳 Sumber", "🗑 Hapus"]);
+  expect(store.transactions).toMatchObject([{ amount: 10000, type: "pengeluaran", category: "Food", recordedBy: "Ani", date: "2027-01-06" }]);
+  expect(sentTexts()[0]).toContain("Rp10.000 · Food");
+  expect(lastButtons().map((t) => t.text)).toEqual(["✏️ Ubah", "💳 Sumber", "🗑 Hapus"]);
 });
 
 test("beberapa transaksi menjadi beberapa baris dengan id berbeda", async () => {
-  hasilAi = [temuan(), temuan({ deskripsi: "parkir", jumlah: 2000, kategori: kat("Transportation") })];
+  aiFindings = [makeFinding(), makeFinding({ description: "parkir", amount: 2000, category: categoryByName("Transportation") })];
   await chat("batagor 10rb, parkir 2rb");
-  expect(new Set(simpan.isi.map((t) => t.id)).size).toBe(2);
-  expect(teks()).toHaveLength(2);
+  expect(new Set(store.transactions.map((t) => t.id)).size).toBe(2);
+  expect(sentTexts()).toHaveLength(2);
 });
 
 test("obrolan biasa tidak dibalas", async () => {
-  hasilAi = [];
+  aiFindings = [];
   await chat("nanti makan di mana?");
-  expect(simpan.isi).toHaveLength(0);
-  expect(kirim).toHaveLength(0);
+  expect(store.transactions).toHaveLength(0);
+  expect(sent).toHaveLength(0);
 });
 
 test("chat lain diabaikan, kecuali /id", async () => {
-  const luar = { chat: { id: 5, type: "private", first_name: "X" } };
-  await chat("beli batagor 10rb", luar);
-  await chat("/ringkasan", luar);
-  expect([teksAi, kirim]).toEqual([[], []]);
-  await chat("/id", luar);
-  expect(teks()).toEqual(["ID chat ini: 5"]);
+  const outsideChat = { chat: { id: 5, type: "private", first_name: "X" } };
+  await chat("beli batagor 10rb", outsideChat);
+  await chat("/ringkasan", outsideChat);
+  expect([aiInputs, sent]).toEqual([[], []]);
+  await chat("/id", outsideChat);
+  expect(sentTexts()).toEqual(["ID chat ini: 5"]);
 });
 
 test("pesan yang dikirim ulang Telegram tidak dicatat dua kali", async () => {
-  const u = { update_id: 1, message: pesan("batagor 10rb") } as any;
+  const u = { update_id: 1, message: makeMessage("batagor 10rb") } as any;
   await bot.handleUpdate(u);
   await bot.handleUpdate(u);
   await Promise.all([bot.handleUpdate(u), bot.handleUpdate(u)]);
-  expect(simpan.isi).toHaveLength(1);
+  expect(store.transactions).toHaveLength(1);
 });
 
 test("nominal kosong ditanyakan, lalu dicatat dari balasan", async () => {
-  hasilAi = [temuan({ deskripsi: "beli buah", jumlah: null, tanggal: "2027-01-05" })];
+  aiFindings = [makeFinding({ description: "beli buah", amount: null, date: "2027-01-05" })];
   await chat("kemarin beli buah");
-  expect(simpan.isi).toHaveLength(0);
-  const tanya = teks()[0]!;
-  hasilAi = [temuan({ deskripsi: "beli buah", jumlah: 25000, tanggal: "2027-01-05" })];
-  await balasBot(tanya, "25rb");
-  expect(teksAi.at(-1)).toBe("catat beli buah Rp25000 tanggal 2027-01-05");
-  expect(simpan.isi).toMatchObject([{ jumlah: 25000, tanggal: "2027-01-05" }]);
-  await balasBot(tanya, "lupa");
-  expect(teks().at(-1)).toContain("tidak terbaca");
+  expect(store.transactions).toHaveLength(0);
+  const question = sentTexts()[0]!;
+  aiFindings = [makeFinding({ description: "beli buah", amount: 25000, date: "2027-01-05" })];
+  await replyToBot(question, "25rb");
+  expect(aiInputs.at(-1)).toBe("catat beli buah Rp25000 tanggal 2027-01-05");
+  expect(store.transactions).toMatchObject([{ amount: 25000, date: "2027-01-05" }]);
+  await replyToBot(question, "lupa");
+  expect(sentTexts().at(-1)).toContain("tidak terbaca");
 });
 
 test("kegagalan menyimpan diberitahukan", async () => {
-  simpan.gagalTambah = true;
+  store.failOnAdd = true;
   await chat("batagor 10rb");
-  expect(teks()).toEqual([expect.stringContaining("belum tercatat")]);
+  expect(sentTexts()).toEqual([expect.stringContaining("belum tercatat")]);
 });
 
 test("ubah nominal dan tanggal lewat balasan", async () => {
   await chat("batagor 10rb");
-  const id = simpan.isi[0]!.id;
-  await tekan(`ubah:${id}`);
-  expect(tombolTerakhir().map((t) => t.text)).toContain("Nominal");
-  await tekan(`nominal:${id}`);
-  await balasBot(teks().at(-1)!, "12.500");
-  expect(simpan.isi[0]!.jumlah).toBe(12500);
-  await tekan(`tanggal:${id}`);
-  await balasBot(teks().at(-1)!, "kemarin");
-  expect(simpan.isi[0]!.tanggal).toBe("2027-01-05");
-  expect(teksAi).toHaveLength(1);
+  const id = store.transactions[0]!.id;
+  await pressButton(`ubah:${id}`);
+  expect(lastButtons().map((t) => t.text)).toContain("Nominal");
+  await pressButton(`nominal:${id}`);
+  await replyToBot(sentTexts().at(-1)!, "12.500");
+  expect(store.transactions[0]!.amount).toBe(12500);
+  await pressButton(`tanggal:${id}`);
+  await replyToBot(sentTexts().at(-1)!, "kemarin");
+  expect(store.transactions[0]!.date).toBe("2027-01-05");
+  expect(aiInputs).toHaveLength(1);
 });
 
 test("ubah kategori; semua tombol muat 64 byte", async () => {
   await chat("batagor 10rb");
-  await tekan(`pilih:${simpan.isi[0]!.id}`);
-  const t = tombolTerakhir();
-  expect(t).toHaveLength(KATEGORI.length + 1);
+  await pressButton(`pilih:${store.transactions[0]!.id}`);
+  const t = lastButtons();
+  expect(t).toHaveLength(CATEGORIES.length + 1);
   expect(Math.max(...t.map((x) => Buffer.byteLength(x.callback_data)))).toBeLessThanOrEqual(64);
-  await tekan(t.find((x) => x.text === "Coffee & Hangout")!.callback_data);
-  expect(simpan.isi[0]!.kategori).toBe("Coffee & Hangout");
+  await pressButton(t.find((x) => x.text === "Coffee & Hangout")!.callback_data);
+  expect(store.transactions[0]!.category).toBe("Coffee & Hangout");
 });
 
 test("hapus perlu konfirmasi", async () => {
   await chat("batagor 10rb");
-  const id = simpan.isi[0]!.id;
-  await tekan(`hapus:${id}`);
-  expect(simpan.isi).toHaveLength(1);
-  await tekan(`hapusya:${id}`);
-  expect(simpan.isi).toHaveLength(0);
-  await tekan(`ubah:${id}`);
-  expect(kirim.at(-1)!.p.text).toContain("sudah tidak ada");
+  const id = store.transactions[0]!.id;
+  await pressButton(`hapus:${id}`);
+  expect(store.transactions).toHaveLength(1);
+  await pressButton(`hapusya:${id}`);
+  expect(store.transactions).toHaveLength(0);
+  await pressButton(`ubah:${id}`);
+  expect(sent.at(-1)!.p.text).toContain("sudah tidak ada");
 });
 
 test("kategori yang belum pasti langsung ditawari pilihan", async () => {
-  hasilAi = [temuan({ kategori: kat("Others"), kategoriBelumPasti: true })];
+  aiFindings = [makeFinding({ category: categoryByName("Others"), isCategoryUncertain: true })];
   await chat("beli dkriuk 20rb");
-  expect(simpan.isi[0]!.kategori).toBe("Others");
-  expect(teks()[0]).toContain("Kategorinya apa?");
-  await tekan(tombolTerakhir().find((x) => x.text === "Food")!.callback_data);
-  expect(simpan.isi[0]!.kategori).toBe("Food");
+  expect(store.transactions[0]!.category).toBe("Others");
+  expect(sentTexts()[0]).toContain("Kategorinya apa?");
+  await pressButton(lastButtons().find((x) => x.text === "Food")!.callback_data);
+  expect(store.transactions[0]!.category).toBe("Food");
 });
 
 test("pesan yang meragukan tidak dicatat, tetapi diberitahukan", async () => {
-  hasilAi = []; ragu = true;
+  aiFindings = []; isUncertain = true;
   await chat("besok beli kulkas 3jt");
-  expect(simpan.isi).toHaveLength(0);
-  expect(teks()[0]).toContain("Belum dicatat");
+  expect(store.transactions).toHaveLength(0);
+  expect(sentTexts()[0]).toContain("Belum dicatat");
 });
 
 test("/ringkasan", async () => {
   await chat("batagor 10rb");
   await chat("/ringkasan");
-  expect(teks().at(-1)).toContain("• Food: Rp10.000");
+  expect(sentTexts().at(-1)).toContain("• Food: Rp10.000");
 });
 
 test("sumber dana dipilih lewat tombol dan muncul di ringkasan", async () => {
   await chat("batagor 10rb");
-  await tekan(`sumber:${simpan.isi[0]!.id}`);
-  const t = tombolTerakhir();
+  await pressButton(`sumber:${store.transactions[0]!.id}`);
+  const t = lastButtons();
   expect(Math.max(...t.map((x) => Buffer.byteLength(x.callback_data)))).toBeLessThanOrEqual(64);
-  await tekan(t.find((x) => x.text === "BNI")!.callback_data);
-  expect(simpan.isi[0]!.rekening).toBe("BNI");
-  expect(kirim.findLast((k) => k.method === "editMessageText")!.p.text).toContain("Dari BNI");
+  await pressButton(t.find((x) => x.text === "BNI")!.callback_data);
+  expect(store.transactions[0]!.account).toBe("BNI");
+  expect(sent.findLast((k) => k.method === "editMessageText")!.p.text).toContain("Dari BNI");
   await chat("/ringkasan");
-  expect(teks().at(-1)).toContain("Pengeluaran per sumber dana:\n• BNI: Rp10.000");
+  expect(sentTexts().at(-1)).toContain("Pengeluaran per sumber dana:\n• BNI: Rp10.000");
 });
 
 test("anggaran: diatur, sisanya muncul, dan peringatan hanya sekali", async () => {
   await chat("/anggaran food 100rb", { entities: [{ type: "bot_command", offset: 0, length: 9 }] });
-  expect(simpan.pos).toMatchObject([{ kategori: "Food", jumlah: 100000, berlakuMulai: "2026-12-23" }]);
+  expect(store.budgetItems).toMatchObject([{ category: "Food", amount: 100000, effectiveFrom: "2026-12-23" }]);
   await chat("a");
-  expect(teks().at(-1)).toContain("Sisa Food: Rp90.000 dari Rp100.000");
-  hasilAi = [temuan({ jumlah: 75000 }), temuan({ jumlah: 1000 })];
+  expect(sentTexts().at(-1)).toContain("Sisa Food: Rp90.000 dari Rp100.000");
+  aiFindings = [makeFinding({ amount: 75000 }), makeFinding({ amount: 1000 })];
   await chat("b");
-  expect(teks().filter((x) => x.includes("sudah terpakai 85%"))).toHaveLength(1);
-  expect(teks().at(-1)).not.toContain("terpakai");
-  hasilAi = [temuan({ jumlah: 20000 })];
+  expect(sentTexts().filter((x) => x.includes("sudah terpakai 85%"))).toHaveLength(1);
+  expect(sentTexts().at(-1)).not.toContain("terpakai");
+  aiFindings = [makeFinding({ amount: 20000 })];
   await chat("c");
-  expect(teks().at(-1)).toContain("lewat anggaran Rp6.000\n🚨");
-  hasilAi = [temuan({ jumlah: 20000, sumberDana: "tabungan" })];
+  expect(sentTexts().at(-1)).toContain("lewat anggaran Rp6.000\n🚨");
+  aiFindings = [makeFinding({ amount: 20000, fundSource: "tabungan" })];
   await chat("d");
-  expect(teks().at(-1)).not.toContain("anggaran");
+  expect(sentTexts().at(-1)).not.toContain("anggaran");
   await chat("/anggaran");
-  expect(teks().at(-1)).toContain("🔴 Food: sisa -Rp6.000 (106% terpakai)");
+  expect(sentTexts().at(-1)).toContain("🔴 Food: sisa -Rp6.000 (106% terpakai)");
   await chat("/anggaran xyz 5rb", { entities: [{ type: "bot_command", offset: 0, length: 9 }] });
-  expect(teks().at(-1)).toContain("tidak terbaca");
+  expect(sentTexts().at(-1)).toContain("tidak terbaca");
 });
 
 test("aset dicatat, diperbarui, ditampilkan, dan dihapus", async () => {
   await chat("ada tabungan cash 3jt");
   await chat("tabungan dana ketenangan 5jt di bank BSI");
   await chat("tabungan cash 2,5jt");
-  expect(simpan.isi).toHaveLength(0);
-  expect(teks().at(-1)).toContain("Turun Rp500.000");
+  expect(store.transactions).toHaveLength(0);
+  expect(sentTexts().at(-1)).toContain("Turun Rp500.000");
   await chat("/aset");
-  expect(teks().at(-1)).toContain("Total: Rp7.500.000");
-  expect(teks().at(-1)).toContain("• BSI: Rp5.000.000\n• Cash: Rp2.500.000");
-  const id = simpan.daftarAset[2]!.id;
-  await tekan(`asethapus:${id}`);
-  expect(simpan.daftarAset).toHaveLength(3);
-  await tekan(`asethapusya:${id}`);
-  expect(simpan.daftarAset).toHaveLength(2);
+  expect(sentTexts().at(-1)).toContain("Total: Rp7.500.000");
+  expect(sentTexts().at(-1)).toContain("• BSI: Rp5.000.000\n• Cash: Rp2.500.000");
+  const id = store.assetList[2]!.id;
+  await pressButton(`asethapus:${id}`);
+  expect(store.assetList).toHaveLength(3);
+  await pressButton(`asethapusya:${id}`);
+  expect(store.assetList).toHaveLength(2);
   await chat("tabungan nikah 5jt");
-  expect(teks().at(-1)).toContain("lokasinya di mana?");
+  expect(sentTexts().at(-1)).toContain("lokasinya di mana?");
 });
 
 test("alokasi: tandai dan batalkan transfer; status kembali kosong di periode berikutnya", async () => {
-  vi.useFakeTimers({ now: DETIK * 1000, toFake: ["Date"] });
+  vi.useFakeTimers({ now: NOW_SECONDS * 1000, toFake: ["Date"] });
   try {
-    simpan.pos = [
-      pos({ kategori: "Entertainment", pos: "vidio", jumlah: 50000, penerima: "A", nomor: 2 }),
-      pos({ kategori: "Entertainment", pos: "netflix", jumlah: 40000, penerima: "B", kantong: "Hiburan", nomor: 3 }),
+    store.budgetItems = [
+      makeBudgetItem({ category: "Entertainment", item: "vidio", amount: 50000, recipient: "A", rowNumber: 2 }),
+      makeBudgetItem({ category: "Entertainment", item: "netflix", amount: 40000, recipient: "B", pocket: "Hiburan", rowNumber: 3 }),
     ];
     await chat("/alokasi");
-    expect(teks().at(-1)).toContain("Sudah ditransfer: Rp0 dari Rp90.000");
-    expect(teks().at(-1)).toContain("⬜ netflix: Rp40.000 · Hiburan");
-    const t = tombolTerakhir();
+    expect(sentTexts().at(-1)).toContain("Sudah ditransfer: Rp0 dari Rp90.000");
+    expect(sentTexts().at(-1)).toContain("⬜ netflix: Rp40.000 · Hiburan");
+    const t = lastButtons();
     expect(Math.max(...t.map((x) => Buffer.byteLength(x.callback_data)))).toBeLessThanOrEqual(64);
-    await tekan(t[1]!.callback_data);
-    expect(simpan.pos.map((p) => p.transfer)).toEqual([null, "2027-01-06"]);
-    expect(tombolTerakhir().map((x) => x.text)).toEqual(["⬜ vidio", "✅ netflix"]);
+    await pressButton(t[1]!.callback_data);
+    expect(store.budgetItems.map((p) => p.transfer)).toEqual([null, "2027-01-06"]);
+    expect(lastButtons().map((x) => x.text)).toEqual(["⬜ vidio", "✅ netflix"]);
     vi.setSystemTime(Date.UTC(2027, 0, 26));
     await chat("/alokasi", { date: Date.UTC(2027, 0, 26) / 1000 });
-    expect(teks().at(-1)).toContain("Rp0 dari");
-    vi.setSystemTime(DETIK * 1000);
-    await tekan(t[1]!.callback_data);
-    expect(simpan.pos[1]!.transfer).toBeNull();
-    simpan.pos[1]!.pos = "lain";
-    await tekan(t[1]!.callback_data);
-    expect(kirim.at(-1)!.p.text).toContain("sudah berubah");
+    expect(sentTexts().at(-1)).toContain("Rp0 dari");
+    vi.setSystemTime(NOW_SECONDS * 1000);
+    await pressButton(t[1]!.callback_data);
+    expect(store.budgetItems[1]!.transfer).toBeNull();
+    store.budgetItems[1]!.item = "lain";
+    await pressButton(t[1]!.callback_data);
+    expect(sent.at(-1)!.p.text).toContain("sudah berubah");
   } finally { vi.useRealTimers(); }
 });

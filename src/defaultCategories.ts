@@ -1,5 +1,5 @@
 /** nama, tipe, kelompok, jenis, keterangan. Hanya dipakai saat setup; sesudahnya tab Kategori yang berlaku. */
-export const KATEGORI_AWAL: string[][] = [
+export const DEFAULT_CATEGORIES: string[][] = [
   ["Food", "pengeluaran", "Life", "Needs", "makan, minum, jajanan kaki lima seperti batagor, bahan masakan"],
   ["Supplies", "pengeluaran", "Life", "Needs", "grocery non-makanan: sabun, sampo, pasta gigi, skincare, LPG"],
   ["Home Loan Bill", "pengeluaran", "Life", "Needs", "kontrakan, sewa atau cicilan rumah"],

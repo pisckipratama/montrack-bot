@@ -1,18 +1,18 @@
 import { z } from "zod";
 
-const kosongJadiUndefined = (v: unknown) => (v === "" ? undefined : v);
-const wajib = z.preprocess(kosongJadiUndefined, z.string({ error: "wajib diisi" }));
-const opsional = z.preprocess(kosongJadiUndefined, z.string().optional());
+const emptyToUndefined = (v: unknown) => (v === "" ? undefined : v);
+const requiredText = z.preprocess(emptyToUndefined, z.string({ error: "wajib diisi" }));
+const optionalText = z.preprocess(emptyToUndefined, z.string().optional());
 
-const Skema = z
+const ConfigSchema = z
   .object({
-    TELEGRAM_BOT_TOKEN: wajib,
-    ALLOWED_CHAT_ID: z.preprocess(kosongJadiUndefined, z.coerce.number().int().optional()),
-    SPREADSHEET_ID: wajib,
-    PAKAI_AI: z.preprocess(kosongJadiUndefined, z.enum(["ya", "tidak"], { error: "isi ya atau tidak" }).default("tidak")),
-    ANTHROPIC_API_KEY: opsional,
-    WEBHOOK_URL: z.preprocess(kosongJadiUndefined, z.url().startsWith("https://").optional()),
-    WEBHOOK_SECRET: opsional,
+    TELEGRAM_BOT_TOKEN: requiredText,
+    ALLOWED_CHAT_ID: z.preprocess(emptyToUndefined, z.coerce.number().int().optional()),
+    SPREADSHEET_ID: requiredText,
+    PAKAI_AI: z.preprocess(emptyToUndefined, z.enum(["ya", "tidak"], { error: "isi ya atau tidak" }).default("tidak")),
+    ANTHROPIC_API_KEY: optionalText,
+    WEBHOOK_URL: z.preprocess(emptyToUndefined, z.url().startsWith("https://").optional()),
+    WEBHOOK_SECRET: optionalText,
     PORT: z.coerce.number().int().default(8080),
   })
   .refine((c) => c.PAKAI_AI === "tidak" || c.ANTHROPIC_API_KEY, {
@@ -24,11 +24,11 @@ const Skema = z
     error: "wajib diisi saat WEBHOOK_URL dipakai: 16-256 karakter A-Z, a-z, 0-9, _ atau -",
   });
 
-export type Config = z.infer<typeof Skema>;
+export type Config = z.infer<typeof ConfigSchema>;
 
-export function bacaConfig(env: NodeJS.ProcessEnv): Config {
-  const hasil = Skema.safeParse(env);
-  if (hasil.success) return hasil.data;
-  const detail = hasil.error.issues.map((i) => `- ${i.path.join(".")}: ${i.message}`).join("\n");
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const result = ConfigSchema.safeParse(env);
+  if (result.success) return result.data;
+  const detail = result.error.issues.map((i) => `- ${i.path.join(".")}: ${i.message}`).join("\n");
   throw new Error(`Pengaturan .env belum lengkap:\n${detail}`);
 }

@@ -1,13 +1,13 @@
 import { expect, test } from "vitest";
-import { AturanExtractor } from "../src/aturan.ts";
-import type { Transaksi } from "../src/model.ts";
-import { bacaAset } from "../src/aset.ts";
-import { KATEGORI, REKENING, trx } from "./bantu.ts";
+import { RuleExtractor } from "../src/rules.ts";
+import type { Transaction } from "../src/model.ts";
+import { parseAssets } from "../src/assets.ts";
+import { CATEGORIES, ACCOUNTS, makeTransaction } from "./helpers.ts";
 
-const HARI_INI = "2027-01-06"; // Rabu
-const baca = (teks: string, riwayat: Transaksi[] = []) =>
-  new AturanExtractor().ekstrak(teks, { hariIni: HARI_INI, kategori: KATEGORI, rekening: REKENING, riwayat: async () => riwayat });
-const ringkas = async (teks: string) => (await baca(teks)).temuan.map((t) => [t.deskripsi, t.jumlah, t.kategori.nama, t.tanggal.slice(5)]);
+const TODAY = "2027-01-06"; // Rabu
+const extractText = (text: string, history: Transaction[] = []) =>
+  new RuleExtractor().extract(text, { today: TODAY, categories: CATEGORIES, accounts: ACCOUNTS, history: async () => history });
+const extractRows = async (text: string) => (await extractText(text)).findings.map((t) => [t.description, t.amount, t.category.name, t.date.slice(5)]);
 
 test.each<[string, unknown[][]]>([
   ["10.000 buat beli batagor", [["beli batagor", 10000, "Food", "01-06"]]],
@@ -41,31 +41,31 @@ test.each<[string, unknown[][]]>([
   ["parkir borma 2rb (masuk alokasi food)", [["parkir borma", 2000, "Food", "01-06"]]],
   ["beli buah", [["beli buah", null, "Food", "01-06"]]],
   ["beli batagor 10", [["beli batagor 10", null, "Food", "01-06"]]],
-])("%s", async (teks, harapan) => expect(await ringkas(teks)).toEqual(harapan));
+])("%s", async (text, expected) => expect(await extractRows(text)).toEqual(expected));
 
 test.each(["nanti makan di mana?", "besok ke dokter jam 10", "tahun 2027 kita liburan", "telepon 081234567890", "ok", "haha iya", "beli makan yuk"])(
-  "obrolan diabaikan: %s", async (teks) => expect(await baca(teks)).toEqual({ temuan: [] }));
+  "obrolan diabaikan: %s", async (text) => expect(await extractText(text)).toEqual({ findings: [] }));
 
 test.each(["wah kulkas itu harganya 5jt ya", "besok beli kulkas 3jt", "gajian berapa? 5jt?"])(
-  "rencana tidak dicatat diam-diam: %s", async (teks) => expect(await baca(teks)).toEqual({ temuan: [], ragu: true }));
+  "rencana tidak dicatat diam-diam: %s", async (text) => expect(await extractText(text)).toEqual({ findings: [], isUncertain: true }));
 
 test("awalan catat memaksa pencatatan", async () => {
-  expect(await ringkas("catat beli kado buat besok 50rb")).toEqual([["beli kado buat besok", 50000, "Gifts", "01-06"]]);
+  expect(await extractRows("catat beli kado buat besok 50rb")).toEqual([["beli kado buat besok", 50000, "Gifts", "01-06"]]);
 });
 
 test("dana tabungan", async () => {
-  const [t] = (await baca("beli kulkas 3,2jt pakai tabungan")).temuan;
-  expect(t).toMatchObject({ deskripsi: "beli kulkas", sumberDana: "tabungan", jumlah: 3200000, kategori: { nama: "Shopping" } });
+  const [t] = (await extractText("beli kulkas 3,2jt pakai tabungan")).findings;
+  expect(t).toMatchObject({ description: "beli kulkas", fundSource: "tabungan", amount: 3200000, category: { name: "Shopping" } });
 });
 
 test("pilihan kategori sebelumnya diingat, yang terakhir menang", async () => {
-  expect((await baca("beli dkriuk 20rb")).temuan[0]).toMatchObject({ kategori: { nama: "Others" }, kategoriBelumPasti: true });
-  const riwayat = [trx({ deskripsi: "dkriuk", kategori: "Shopping" }), trx({ deskripsi: "Beli Dkriuk", kategori: "Food" })];
-  expect((await baca("beli dkriuk 25rb", riwayat)).temuan[0]).toMatchObject({ kategori: { nama: "Food" }, kategoriBelumPasti: false });
+  expect((await extractText("beli dkriuk 20rb")).findings[0]).toMatchObject({ category: { name: "Others" }, isCategoryUncertain: true });
+  const history = [makeTransaction({ description: "dkriuk", category: "Shopping" }), makeTransaction({ description: "Beli Dkriuk", category: "Food" })];
+  expect((await extractText("beli dkriuk 25rb", history)).findings[0]).toMatchObject({ category: { name: "Food" }, isCategoryUncertain: false });
 });
 
 test("alur balasan nominal terbaca kembali", async () => {
-  expect(await ringkas("catat beli buah Rp500 tanggal 2027-01-05")).toEqual([["beli buah", 500, "Food", "01-05"]]);
+  expect(await extractRows("catat beli buah Rp500 tanggal 2027-01-05")).toEqual([["beli buah", 500, "Food", "01-05"]]);
 });
 
 test.each<[string, unknown[][]]>([
@@ -90,19 +90,19 @@ test.each<[string, unknown[][]]>([
   ["kemarin bensin 50rb pakai bni", [["bensin", 50000, "Transportation", "BNI"]]],
   ["parkir 2rb pakai gopay (masuk food)", [["parkir", 2000, "Food", "GoPay"]]],
   ["beli kulkas 3jt pakai dana tabungan dari BSI", [["beli kulkas", 3000000, "Shopping", "BSI"]]],
-])("sumber dana: %s", async (teks, harapan) =>
-  expect((await baca(teks)).temuan.map((t) => [t.deskripsi, t.jumlah, t.kategori.nama, t.rekening])).toEqual(harapan));
+])("sumber dana: %s", async (text, expected) =>
+  expect((await extractText(text)).findings.map((t) => [t.description, t.amount, t.category.name, t.account])).toEqual(expected));
 
 test.each(["topup gopay 100rb", "topup dana 50rb dari BNI", "transfer dari BNI ke jago 1jt", "tarik tunai 500rb", "pindah uang dari bni ke bsi 2jt", "isi saldo gopay 50rb"])(
-  "pindah uang bukan pengeluaran: %s", async (teks) => expect(await baca(teks)).toEqual({ temuan: [], pindah: true }));
+  "pindah uang bukan pengeluaran: %s", async (text) => expect(await extractText(text)).toEqual({ findings: [], isTransfer: true }));
 
 test("rekening bawaan kategori dipakai bila tidak disebut", async () => {
-  const kategori = KATEGORI.map((k) => (k.nama === "Food" ? { ...k, rekening: "Jago" } : k));
-  const x = await new AturanExtractor().ekstrak("batagor 10rb", { hariIni: HARI_INI, kategori, rekening: REKENING, riwayat: async () => [] });
-  expect(x.temuan[0]!.rekening).toBe("Jago");
+  const categories = CATEGORIES.map((k) => (k.name === "Food" ? { ...k, account: "Jago" } : k));
+  const x = await new RuleExtractor().extract("batagor 10rb", { today: TODAY, categories, accounts: ACCOUNTS, history: async () => [] });
+  expect(x.findings[0]!.account).toBe("Jago");
 });
 
-const aset = (teks: string) => bacaAset(teks, { hariIni: HARI_INI, rekening: REKENING, lama: [] });
+const parseTestAssets = (text: string) => parseAssets(text, { today: TODAY, accounts: ACCOUNTS, previousAssets: [] });
 test.each<[string, unknown[]]>([
   ["tabungan cash 3jt", ["Dana Tabungan", "Tabungan", "Cash", 3000000, ""]],
   ["ada tabungan dana ketenangan di bank BSI 10jt", ["Dana Tabungan", "Dana Ketenangan", "BSI", 10000000, ""]],
@@ -113,17 +113,17 @@ test.each<[string, unknown[]]>([
   ["aset reksa dana umroh 2jt di Bibit", ["Reksa Dana", "Reksa Dana Umroh", "Bibit", 2000000, ""]],
   ["aset saldo bpjs 8jt", ["BPJS & Pensiun", "Saldo Bpjs", "", 8000000, ""]],
   ["tabungan cash 0", ["Dana Tabungan", "Tabungan", "Cash", 0, ""]],
-])("aset: %s", (teks, harapan) => {
-  const h = teks === "tabungan cash 0" ? aset("aset cash 0")! : aset(teks)!;
-  expect(h.kurang).toEqual([]);
-  expect(h.aset.map((a) => [a.kategori, a.nama, a.lokasi, a.nilai, a.keterangan])).toEqual([harapan]);
+])("aset: %s", (text, expected) => {
+  const h = text === "tabungan cash 0" ? parseTestAssets("aset cash 0")! : parseTestAssets(text)!;
+  expect(h.incomplete).toEqual([]);
+  expect(h.assets.map((a) => [a.category, a.name, a.location, a.value, a.notes])).toEqual([expected]);
 });
 
 test("beberapa aset sekaligus; yang kurang lengkap dilaporkan", () => {
-  const h = aset("aset\ncash 3jt\ndana darurat 5jt di BSI\ndana nikah 5jt")!;
-  expect(h.aset.map((a) => [a.nama, a.lokasi])).toEqual([["Tabungan", "Cash"], ["Dana Darurat", "BSI"]]);
-  expect(h.kurang).toEqual([expect.stringContaining("dana nikah 5jt")]);
+  const h = parseTestAssets("aset\ncash 3jt\ndana darurat 5jt di BSI\ndana nikah 5jt")!;
+  expect(h.assets.map((a) => [a.name, a.location])).toEqual([["Tabungan", "Cash"], ["Dana Darurat", "BSI"]]);
+  expect(h.incomplete).toEqual([expect.stringContaining("dana nikah 5jt")]);
 });
 
 test.each(["tabungan kita berapa?", "beli kulkas 3jt pakai tabungan", "nabung 500rb", "tabungan buat beli rumah 5jt", "tabungan"])(
-  "bukan aset: %s", (teks) => expect(aset(teks)).toBeNull());
+  "bukan aset: %s", (text) => expect(parseTestAssets(text)).toBeNull());

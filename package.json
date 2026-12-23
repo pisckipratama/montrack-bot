@@ -1,5 +1,5 @@
 {
-  "name": "lets-finfreedom",
+  "name": "montrack-bot",
   "version": "0.1.0",
   "private": true,
   "description": "Bot Telegram pencatat cashflow ke Google Sheets",
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.ts",
     "setup": "node --env-file-if-exists=.env src/setup.ts",
-    "coba": "node --env-file-if-exists=.env src/coba.ts",
+    "sample-check": "node --env-file-if-exists=.env src/sampleCheck.ts",
     "typecheck": "tsc",
     "test": "vitest run"
   },

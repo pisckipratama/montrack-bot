@@ -1,112 +1,155 @@
-# lets-finfreedom
+# montrack-bot
 
-Bot Telegram yang mencatat pemasukan, pengeluaran, dan tabungan ke Google Sheets. Rincian kebutuhan ada di [docs/kebutuhan-teknis.md](docs/kebutuhan-teknis.md).
+A Telegram bot that records income, expenses, and savings to Google Sheets. Detailed requirements are available in [docs/technical-requirements.md](docs/technical-requirements.md) (in Indonesian).
 
-## Menyiapkan (sekali saja)
+The bot understands messages written in Indonesian. Commands, sheet names, and column names are also in Indonesian and are shown here exactly as they appear in the application.
 
-Perlu Node.js 24 atau lebih baru.
+## Getting Started
 
-1. **Bot Telegram.** Di [@BotFather](https://t.me/BotFather), jalankan `/newbot` dan simpan tokennya. Lalu `/setprivacy` → pilih bot → **Disable**, supaya bot bisa membaca pesan di grup.
-2. **Grup.** Buat grup, lalu masukkan bot. Jika bot sudah masuk sebelum langkah `/setprivacy`, keluarkan dan masukkan lagi.
-3. **Google Sheet.** Buat spreadsheet kosong. ID-nya ada di alamat, di antara `/d/` dan `/edit`.
-4. **Service account.** Di [Google Cloud Console](https://console.cloud.google.com), buat project, aktifkan **Google Sheets API**, buat service account, lalu unduh kunci JSON ke `secrets/service-account.json`. Bagikan spreadsheet ke email service account sebagai **Editor**.
-5. **Isi pengaturan.** Salin `.env.example` menjadi `.env`, lalu isi. `ALLOWED_CHAT_ID` boleh kosong dulu.
+### Prerequisites
+
+- Node.js 24 or later
+- A Telegram account
+- A Google Cloud project with the Google Sheets API enabled
+
+### Setup
+
+1. **Telegram bot.** In [@BotFather](https://t.me/BotFather), run `/newbot` and save the token. Then run `/setprivacy`, select the bot, and choose **Disable** so that the bot can read group messages.
+2. **Telegram group.** Create a group and add the bot. If the bot was added before you changed the privacy setting, remove it and add it again.
+3. **Google Sheet.** Create an empty spreadsheet. Its ID is the part of the URL between `/d/` and `/edit`.
+4. **Service account.** In the [Google Cloud Console](https://console.cloud.google.com), create a project, enable the **Google Sheets API**, create a service account, and download its JSON key to `secrets/service-account.json`. Share the spreadsheet with the service account's email address as an **Editor**.
+5. **Environment variables.** Copy `.env.example` to `.env` and fill in the values. `ALLOWED_CHAT_ID` can be left empty for now.
+
+Install the dependencies:
 
 ```bash
 npm install
 ```
 
+Create the required sheets:
+
 ```bash
 npm run setup
 ```
+
+Start the bot:
 
 ```bash
 npm start
 ```
 
-Kirim `/id` di grup, isi `ALLOWED_CHAT_ID` di `.env`, lalu jalankan ulang `npm start`.
+Send `/id` in the group, set `ALLOWED_CHAT_ID` in `.env` to the returned value, and restart the bot.
 
-File `.env` dan folder `secrets/` tidak ikut masuk Git. Jangan bagikan isinya.
+> **Security:** `.env` and `secrets/` are excluded from Git. Never share or commit their contents.
 
-## Memakai
+## Usage
 
-| Tulis di grup | Hasil |
+### Recording Transactions and Assets
+
+| Message | Result |
 |---|---|
-| `10.000 buat beli batagor` | Pengeluaran, Food |
-| `kemarin bensin 50rb, parkir 2rb` | 2 pengeluaran, tanggal kemarin |
-| `parkir borma 2rb (masuk food)` | Pengeluaran, kategori dipilih sendiri |
-| `catat beli kado buat besok 50rb` | Dicatat walaupun kalimatnya mirip rencana |
-| `gajian 5jt` | Pemasukan |
-| `nabung dana darurat 500rb` | Tabungan |
-| `beli kulkas 3jt pakai tabungan` | Pengeluaran yang tidak mengurangi uang bulanan |
-| `bensin 50rb pakai BNI` | Pengeluaran dengan sumber dana BNI |
-| `batagor 10rb, parkir 2rb pakai gopay` | Keduanya dari GoPay |
-| `gajian 5jt ke BNI` | Pemasukan yang masuk ke BNI |
-| `tabungan cash 3jt` | Aset: Dana Tabungan, lokasi Cash |
-| `tabungan dana ketenangan 5jt di BSI` | Aset: Dana Ketenangan, lokasi BSI |
-| `aset emas 6 gram harga 2.693.000` | Aset: nilainya dihitung bot |
-| `/ringkasan` | Total sejak gajian terakhir, per kategori dan per sumber dana |
-| `/anggaran` | Sisa anggaran per kategori |
-| `/anggaran food 1,5jt` | Mengatur anggaran mulai periode ini |
-| `/alokasi` | Pembagian gaji per penerima, dengan tombol untuk menandai yang sudah ditransfer |
-| `/aset` | Daftar aset dan total per lokasi |
+| `10.000 buat beli batagor` | Expense in the Food category |
+| `kemarin bensin 50rb, parkir 2rb` | Two expenses dated yesterday |
+| `parkir borma 2rb (masuk food)` | Expense with an explicitly specified category |
+| `catat beli kado buat besok 50rb` | Recorded even though the message resembles a plan |
+| `gajian 5jt` | Income |
+| `nabung dana darurat 500rb` | Savings |
+| `beli kulkas 3jt pakai tabungan` | Expense paid from savings, excluded from the monthly balance |
+| `bensin 50rb pakai BNI` | Expense paid from the BNI account |
+| `batagor 10rb, parkir 2rb pakai gopay` | Two expenses, both paid from GoPay |
+| `gajian 5jt ke BNI` | Income deposited to the BNI account |
+| `tabungan cash 3jt` | Asset: Dana Tabungan, held in Cash |
+| `tabungan dana ketenangan 5jt di BSI` | Asset: Dana Ketenangan, held at BSI |
+| `aset emas 6 gram harga 2.693.000` | Asset with its total value calculated by the bot |
 
-Kategori bisa ditambah atau diubah di tab `Kategori`. Bot memilih kategori dari kolom `kata_kunci` (dipisah koma), jadi tambahkan kata yang sering Anda pakai di sana. Perubahan berlaku dalam satu menit.
+### Commands
 
-Jika tidak ada kata yang cocok, transaksi masuk `Others` dan bot langsung menampilkan pilihan kategori. Pilihan itu diingat untuk deskripsi yang sama.
+| Command | Description |
+|---|---|
+| `/ringkasan` | Show totals since the last payday, by category and funding source |
+| `/anggaran` | Show the remaining budget for each category |
+| `/anggaran food 1,5jt` | Set a category budget, effective from the current period |
+| `/alokasi` | Show the salary allocation by recipient, with buttons to mark completed transfers |
+| `/aset` | List assets and totals by location |
+| `/bantuan` | Show usage examples |
+| `/id` | Show the ID of the current chat |
 
-### Sumber dana
+### Categories
 
-Daftar bank dan e-wallet ada di tab `Rekening`; tambah barisnya jika perlu. Jika lupa menyebut sumbernya, tekan tombol **💳 Sumber** di balasan bot. Kolom `rekening` di tab `Kategori` bisa diisi sebagai sumber bawaan kategori itu.
+Categories can be added or modified in the `Kategori` sheet. The bot selects a category by matching the comma-separated keywords in the `kata_kunci` column, so add the terms you use most often. Changes take effect within one minute.
 
-Isi saldo, tarik tunai, dan transfer antar rekening sendiri tidak dicatat, supaya tidak terhitung dua kali. Awali dengan `catat` jika memang pengeluaran.
+If no keyword matches, the transaction is assigned to `Others` and the bot immediately displays the category options. Your selection is remembered for future transactions with the same description.
 
-### Anggaran
+### Funding Sources
 
-Isi kolom `jumlah` di tab `Anggaran`, atau pakai `/anggaran`. Angkanya otomatis terbawa ke periode berikutnya sampai ada baris baru dengan `berlaku_mulai` yang lebih baru. Satu kategori boleh punya beberapa pos dengan `berlaku_mulai` yang sama. Kolom `rekening`, `penerima`, dan `kantong` boleh kosong, dan dipakai untuk tabel alokasi.
+Bank accounts and e-wallets are listed in the `Rekening` sheet. Add rows as needed. If you omit the funding source, use the **💳 Sumber** button in the bot's reply. You can also set a default source for a category in the `rekening` column of the `Kategori` sheet.
 
-`/anggaran food 1,5jt` hanya bisa untuk kategori dengan satu pos. Kategori dengan beberapa pos diubah di sheet.
+Balance top-ups, cash withdrawals, and transfers between your own accounts are not recorded, which prevents double counting. If such a message is an actual expense, prefix it with `catat`.
 
-Tombol di `/alokasi` mengisi kolom `transfer_terakhir`. Statusnya kosong lagi dengan sendirinya di periode gajian berikutnya.
+### Budgets
 
-Bot menyebut sisa anggaran di setiap balasan, dan memberi peringatan saat terpakai 80% dan 100%. Pengeluaran dari tabungan tidak memotong anggaran.
+Enter amounts in the `jumlah` column of the `Anggaran` sheet, or use the `/anggaran` command. Budgets carry over to subsequent periods until a row with a later `berlaku_mulai` (effective date) is added.
 
-### Aset
+- A category can have multiple budget items with the same `berlaku_mulai`.
+- `/anggaran food 1,5jt` only works for categories with a single budget item. Edit categories with multiple items directly in the sheet.
+- The `rekening`, `penerima`, and `kantong` columns are optional and are used in the allocation tables.
+- The `/alokasi` buttons update the `transfer_terakhir` column. The transfer status resets automatically in the next pay period.
 
-Setiap pesan aset menyimpan **nilai saat itu**, bukan penambahan. Tulis lagi dengan nama dan lokasi yang sama untuk memperbaruinya. Beberapa aset bisa ditulis sekaligus, satu per baris, setelah baris pertama berisi `aset`. Mencatat `nabung …` tidak mengubah nilai aset.
+For budgeted categories, the bot includes the remaining budget in its replies and sends warnings at 80% and 100% usage. Expenses paid from savings do not reduce the budget.
 
-### Tab Ringkasan
+### Assets
 
-Terhitung otomatis. Untuk melihat periode lain, isi sel kuning `B3` dengan tanggal di dalam periode itu. Target aset diisi di sel kuning `I3`. Jangan menaruh catatan sendiri di tab ini.
+Each asset message records the **current value**, not an increment. To update an asset, send a new message with the same name and location. To record multiple assets at once, start the message with a line containing `aset`, followed by one asset per line. Savings transactions (`nabung …`) do not change asset values.
 
-Jangan mengubah kolom `id` di tab `Transaksi` dan `Aset`.
+### Dashboard
 
-Periode dihitung dari gajian ke gajian memakai tab `Gajian`, yang sudah terisi sampai Desember 2027. Jika gaji masuk di tanggal lain, ubah tanggalnya di sana. Isi tanggal 2028 setelah daftar cuti bersamanya terbit; bulan yang belum diisi memakai tanggal 25, atau hari Jumat sebelumnya jika jatuh di akhir pekan.
+The `Ringkasan` sheet is calculated automatically.
 
-## Memeriksa
+- To view another period, enter any date within that period in cell `B3`.
+- To set an asset target, enter the amount in cell `I3`.
+- Do not add your own content to this sheet, as it may be overwritten.
+
+Do not modify the `id` column in the `Transaksi` and `Aset` sheets.
+
+### Pay Periods
+
+Reporting periods run from one payday to the next, based on the `Gajian` sheet, which is prefilled through December 2027. If your salary arrives on a different date, update the sheet accordingly.
+
+Add the 2028 dates once the official collective leave calendar is published. Months without an entry default to the 25th, or to the preceding Friday if the 25th falls on a weekend.
+
+## Development
+
+Run the test suite:
 
 ```bash
 npm test
 ```
 
+Run static type checking:
+
 ```bash
 npm run typecheck
 ```
 
-`npm run coba` memeriksa 20 contoh kalimat tanpa Telegram dan Google Sheets.
+Validate the message parser against 20 sample messages, without connecting to Telegram or Google Sheets:
 
-## AI (opsional, berbayar)
+```bash
+npm run sample-check
+```
 
-Bot tidak memakai AI. Jika nanti ingin memakainya, isi `PAKAI_AI=ya` dan `ANTHROPIC_API_KEY` di `.env`. Isi pesan grup kemudian dikirim ke Claude API.
+## Optional AI Integration
 
-## Memasang di server
+AI is disabled by default. To enable it, set `PAKAI_AI=ya` and provide an `ANTHROPIC_API_KEY` in `.env`. This is a paid service, and group messages will be sent to the Claude API for processing.
 
-Di laptop, bot berhenti saat laptop mati. Pesan yang masuk disimpan Telegram paling lama 24 jam.
+## Deployment
 
-Untuk Cloud Run, pasang dari `Dockerfile` dengan pengaturan berikut:
+When run locally, the bot uses long polling and stops when the host shuts down. Telegram retains undelivered messages for up to 24 hours.
 
-- Isi variabel yang sama dengan `.env`, ditambah `WEBHOOK_URL` (alamat layanan) dan `WEBHOOK_SECRET` (teks acak minimal 16 karakter). Simpan token dan kunci di Secret Manager.
-- `GOOGLE_APPLICATION_CREDENTIALS` tidak perlu diisi. Bagikan spreadsheet ke service account milik layanan Cloud Run.
-- Izinkan akses publik, karena Telegram harus bisa menghubungi layanan. Pesan tanpa `WEBHOOK_SECRET` ditolak.
-- Batasi maksimum 1 instance, supaya perubahan baris di sheet tetap berurutan.
-- Jangan jalankan `npm start` di laptop dengan token yang sama saat webhook aktif.
+For Google Cloud Run, deploy the provided `Dockerfile` in webhook mode with the following configuration:
+
+- **Environment variables:** Use the same variables as in `.env`, and add `WEBHOOK_URL` (the service URL) and `WEBHOOK_SECRET` (a random string of 16–256 characters, limited to letters, digits, `_`, and `-`). Store tokens and secrets in Secret Manager.
+- **Authentication:** Leave `GOOGLE_APPLICATION_CREDENTIALS` unset. Share the spreadsheet with the service account attached to the Cloud Run service.
+- **Ingress:** Allow public access so that Telegram can reach the service. Webhook requests without a valid `WEBHOOK_SECRET` are rejected.
+- **Scaling:** Set the maximum number of instances to 1 to keep spreadsheet updates sequential.
+
+> **Important:** Do not run `npm start` locally with the production bot token. Long polling removes the active webhook, and the deployed bot will stop receiving messages.

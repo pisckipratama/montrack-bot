@@ -1,90 +1,90 @@
-export type Tipe = "pengeluaran" | "pemasukan" | "tabungan";
-export type SumberDana = "bulanan" | "tabungan";
+export type TransactionType = "pengeluaran" | "pemasukan" | "tabungan";
+export type FundSource = "bulanan" | "tabungan";
 
-export interface Kategori {
-  nama: string;
-  tipe: Tipe;
-  kelompok: string;
-  keterangan: string;
-  kataKunci: string[];
+export interface Category {
+  name: string;
+  type: TransactionType;
+  group: string;
+  notes: string;
+  keywords: string[];
   /** Rekening yang dipakai bila pesan tidak menyebutkannya; boleh kosong. */
-  rekening: string;
+  account: string;
 }
 
-export interface Rekening {
-  nama: string;
-  kataKunci: string[];
+export interface Account {
+  name: string;
+  keywords: string[];
 }
 
-export interface PosAnggaran {
-  kategori: string;
-  jumlah: number;
-  berlakuMulai: string;
+export interface BudgetItem {
+  category: string;
+  amount: number;
+  effectiveFrom: string;
   /** Nama pos di dalam kategori, misalnya "netflix"; boleh kosong. */
-  pos: string;
-  rekening: string;
-  penerima: string;
-  kantong: string;
+  item: string;
+  account: string;
+  recipient: string;
+  pocket: string;
   /** Tanggal terakhir pos ini ditandai sudah ditransfer, atau null. */
   transfer: string | null;
   /** Nomor baris di tab Anggaran. */
-  nomor: number;
+  rowNumber: number;
 }
 
 /** Satu catatan nilai aset pada satu tanggal. Catatan terbaru untuk nama dan lokasi yang sama yang berlaku. */
-export interface Aset {
+export interface Asset {
   id: string;
-  tanggal: string;
-  kategori: string;
-  nama: string;
-  lokasi: string;
-  nilai: number;
-  keterangan: string;
-  dicatatOleh: string;
-  dibuatPada: number;
+  date: string;
+  category: string;
+  name: string;
+  location: string;
+  value: number;
+  notes: string;
+  recordedBy: string;
+  createdAt: number;
 }
 
-export interface Transaksi {
+export interface Transaction {
   id: string;
-  tanggal: string;
-  tipe: Tipe;
-  jumlah: number;
-  kategori: string;
-  deskripsi: string;
-  sumberDana: SumberDana;
+  date: string;
+  type: TransactionType;
+  amount: number;
+  category: string;
+  description: string;
+  fundSource: FundSource;
   /** Asal uang untuk pengeluaran, atau tempat uangnya masuk untuk pemasukan dan tabungan. Kosong bila belum diisi. */
-  rekening: string;
-  dicatatOleh: string;
-  sumber: "teks" | "struk";
-  dibuatPada: number;
+  account: string;
+  recordedBy: string;
+  source: "teks" | "struk";
+  createdAt: number;
 }
 
-export interface Perubahan {
-  tanggal?: string;
-  jumlah?: number;
-  kategori?: Kategori;
-  rekening?: string;
+export interface TransactionChanges {
+  date?: string;
+  amount?: number;
+  category?: Category;
+  account?: string;
 }
 
-export interface Penyimpanan {
-  kategori(): Promise<Kategori[]>;
+export interface Storage {
+  getCategories(): Promise<Category[]>;
   /** Tanggal gajian (YYYY-MM-DD) dari tab Gajian. */
-  gajian(): Promise<string[]>;
+  getPaydays(): Promise<string[]>;
   /** Baris yang tidak bisa dibaca (misalnya nominal berupa teks) dihitung, bukan dibuang diam-diam. */
-  semua(): Promise<{ transaksi: Transaksi[]; barisRusak: number[] }>;
-  cari(id: string): Promise<Transaksi | null>;
-  sudahAda(awalanId: string): Promise<boolean>;
-  tambah(transaksi: Transaksi[]): Promise<void>;
-  ubah(id: string, perubahan: Perubahan): Promise<Transaksi | null>;
-  hapus(id: string): Promise<boolean>;
-  rekening(): Promise<Rekening[]>;
-  anggaran(): Promise<PosAnggaran[]>;
+  getAll(): Promise<{ transactions: Transaction[]; invalidRows: number[] }>;
+  findTransaction(id: string): Promise<Transaction | null>;
+  existsByPrefix(idPrefix: string): Promise<boolean>;
+  addTransactions(transactions: Transaction[]): Promise<void>;
+  updateTransaction(id: string, changes: TransactionChanges): Promise<Transaction | null>;
+  deleteTransaction(id: string): Promise<boolean>;
+  getAccounts(): Promise<Account[]>;
+  getBudgetItems(): Promise<BudgetItem[]>;
   /** false bila kategori punya beberapa pos, sehingga harus diubah di sheet. */
-  aturAnggaran(kategori: string, jumlah: number, periode: { mulai: string; akhir: string }): Promise<boolean>;
+  setBudget(category: string, amount: number, period: { start: string; end: string }): Promise<boolean>;
   /** false bila baris itu sudah berubah sejak daftarnya ditampilkan. */
-  tandaiTransfer(pos: PosAnggaran, tanggal: string | null): Promise<boolean>;
-  aset(): Promise<Aset[]>;
+  markTransferred(budgetItem: BudgetItem, date: string | null): Promise<boolean>;
+  getAssets(): Promise<Asset[]>;
   /** false bila catatan dengan id itu sudah ada. */
-  tambahAset(aset: Aset[]): Promise<boolean>;
-  hapusAset(id: string): Promise<boolean>;
+  addAssets(assets: Asset[]): Promise<boolean>;
+  deleteAsset(id: string): Promise<boolean>;
 }

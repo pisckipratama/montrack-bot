@@ -107,7 +107,7 @@ Sumber: `Piscki Home Sweet Home 2026.xlsx` dan `Allocation Piscki & Aulia.xlsx`.
 | Penyimpanan | Google Sheets API dengan service account | Data mudah dilihat dan diedit langsung |
 | Dashboard | Grafik Google Sheets, lalu Looker Studio bila perlu | Tidak perlu membuat web sendiri |
 | Hosting | Laptop saat pengembangan, lalu Google Cloud Run | Bot tetap aktif saat laptop mati |
-| Tes | Vitest dan contoh kalimat buatan sendiri (`npm run coba`) | Akurasi bisa diukur, bukan dikira-kira |
+| Tes | Vitest dan contoh kalimat buatan sendiri (`npm run sample-check`) | Akurasi bisa diukur, bukan dikira-kira |
 
 Kode AI dibungkus satu antarmuka (`TransactionExtractor`) supaya penyedia AI bisa diganti tanpa mengubah bagian lain.
 

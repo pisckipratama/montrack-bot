@@ -1,17 +1,17 @@
 import { createServer } from "node:http";
 import { webhookCallback } from "grammy";
-import { AturanExtractor } from "./aturan.ts";
-import { buatBot } from "./bot.ts";
-import { bacaConfig } from "./config.ts";
-import { ClaudeExtractor } from "./ekstraktor.ts";
-import { buatKlienSheets, SheetsPenyimpanan } from "./sheets.ts";
+import { RuleExtractor } from "./rules.ts";
+import { createBot } from "./bot.ts";
+import { loadConfig } from "./config.ts";
+import { ClaudeExtractor } from "./extractor.ts";
+import { createSheetsClient, SheetsStorage } from "./sheets.ts";
 
-const config = bacaConfig(process.env);
-const bot = buatBot({
+const config = loadConfig(process.env);
+const bot = createBot({
   token: config.TELEGRAM_BOT_TOKEN,
   allowedChatId: config.ALLOWED_CHAT_ID,
-  penyimpanan: new SheetsPenyimpanan(buatKlienSheets(), config.SPREADSHEET_ID),
-  ekstraktor: config.PAKAI_AI === "ya" ? new ClaudeExtractor() : new AturanExtractor(),
+  storage: new SheetsStorage(createSheetsClient(), config.SPREADSHEET_ID),
+  extractor: config.PAKAI_AI === "ya" ? new ClaudeExtractor() : new RuleExtractor(),
 });
 
 if (config.ALLOWED_CHAT_ID === undefined) {
@@ -28,13 +28,13 @@ await bot.api.setMyCommands([
 
 const allowed_updates = ["message", "callback_query"] as const;
 if (config.WEBHOOK_URL) {
-  const tangani = webhookCallback(bot, "http", {
+  const handleWebhook = webhookCallback(bot, "http", {
     secretToken: config.WEBHOOK_SECRET!,
     timeoutMilliseconds: 55_000,
   });
   const server = createServer((req, res) => {
     if (req.method === "POST" && req.url === "/telegram") {
-      tangani(req, res).catch((e: unknown) => {
+      handleWebhook(req, res).catch((e: unknown) => {
         console.error("Webhook gagal:", e);
         if (!res.headersSent) res.writeHead(500).end();
       });

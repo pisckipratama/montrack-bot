@@ -3,7 +3,7 @@
  * Sumber: SKB 3 Menteri tentang libur nasional dan cuti bersama 2026 dan 2027.
  * Hanya dipakai saat setup; sesudahnya tab Gajian yang berlaku.
  */
-export const GAJIAN_AWAL: [tanggal: string, keterangan: string][] = [
+export const DEFAULT_PAYDAYS: [date: string, notes: string][] = [
   ["2026-12-23", "25 Natal, 24 cuti bersama"],
   ["2027-01-25", ""],
   ["2027-02-25", ""],
