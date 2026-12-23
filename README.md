@@ -1,4 +1,4 @@
-# montrack-bot
+# Money Tracking BOT (montrack-bot)
 
 A Telegram bot that records income, expenses, and savings to Google Sheets. Detailed requirements are available in [docs/technical-requirements.md](docs/technical-requirements.md) (in Indonesian).
 
