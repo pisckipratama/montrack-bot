@@ -1,4 +1,4 @@
-# lets-finfreedom
+# Money Tracking BOT (montrack-bot)
 
 Bot Telegram yang mencatat pemasukan, pengeluaran, dan tabungan ke Google Sheets. Rincian kebutuhan ada di [docs/kebutuhan-teknis.md](docs/kebutuhan-teknis.md).
 
