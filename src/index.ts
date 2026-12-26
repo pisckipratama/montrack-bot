@@ -20,6 +20,7 @@ if (config.ALLOWED_CHAT_ID === undefined) {
 await bot.init();
 await bot.api.setMyCommands([
   { command: "ringkasan", description: "Total sejak gajian terakhir" },
+  { command: "transaksi", description: "Jumlah dan rata-rata transaksi, maksimal 3 bulan" },
   { command: "anggaran", description: "Sisa anggaran per kategori" },
   { command: "alokasi", description: "Pembagian gaji dan status transfer" },
   { command: "aset", description: "Daftar aset per lokasi" },

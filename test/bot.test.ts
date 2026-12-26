@@ -155,6 +155,29 @@ test("/ringkasan", async () => {
   expect(sentTexts().at(-1)).toContain("• Food: Rp10.000");
 });
 
+test("/transaksi: hari ini, rentang lewat tombol, dan batas 3 bulan", async () => {
+  vi.useFakeTimers({ now: NOW_SECONDS * 1000, toFake: ["Date"] });
+  try {
+    const command = { entities: [{ type: "bot_command", offset: 0, length: 10 }] };
+    aiFindings = [makeFinding(), makeFinding({ amount: 20000, date: "2027-01-04" })];
+    await chat("a");
+    await chat("/transaksi");
+    expect(sentTexts().at(-1)).toContain("Jumlah: 1 transaksi");
+    expect(lastButtons().map((x) => x.text)).toEqual(["Hari ini", "3 hari", "7 hari", "30 hari", "3 bulan"]);
+    await pressButton(lastButtons()[1]!.callback_data);
+    expect(sent.findLast((k) => k.method === "editMessageText")!.p.text).toContain("Jumlah: 2 transaksi");
+    await chat("/transaksi 7 hari", command);
+    expect(sentTexts().at(-1)).toContain("Transaksi 7 hari terakhir\n31 Des 2026 – 6 Jan 2027");
+    await chat("/transaksi 4-5", command);
+    expect(sentTexts().at(-1)).toContain("Transaksi 4 Jan 2027 – 5 Jan 2027 (2 hari)\n\nJumlah: 1 transaksi");
+    await chat("/transaksi 4 bulan", command);
+    expect(sentTexts().at(-1)).toContain("maksimal 3 bulan");
+    await chat("/transaksi xyz", command);
+    expect(sentTexts().at(-1)).toContain("tidak terbaca");
+    expect(store.transactions).toHaveLength(2);
+  } finally { vi.useRealTimers(); }
+});
+
 test("sumber dana dipilih lewat tombol dan muncul di ringkasan", async () => {
   await chat("batagor 10rb");
   await pressButton(`sumber:${store.transactions[0]!.id}`);

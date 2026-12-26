@@ -6,6 +6,7 @@ import type { Asset, Category, Storage, TransactionChanges, Account, Transaction
 import { parseAmount, formatRupiah, findAmounts } from "./amount.ts";
 import { getCurrentPeriod } from "./period.ts";
 import { formatSummary } from "./summary.ts";
+import { formatRecentTransactions, parseDateRange, RANGE_OPTIONS } from "./recentTransactions.ts";
 import { parseDate, formatDate, toWibDate } from "./date.ts";
 
 export interface BotOptions {
@@ -68,9 +69,19 @@ Catat aset (nilai saat ini):
 • tabungan dana ketenangan 5jt di BSI
 
 /ringkasan – total sejak gajian terakhir
+/transaksi – jumlah dan rata-rata hari ini; waktu lain dengan /transaksi 7 hari, /transaksi 28, atau /transaksi 10-12 (maksimal 3 bulan ke belakang)
 /anggaran – sisa anggaran; ubah dengan /anggaran food 1,5jt
 /alokasi – pembagian gaji, dan tandai yang sudah ditransfer
 /aset – daftar aset per lokasi`;
+
+function rangeKeyboard(): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  for (const [i, label] of RANGE_OPTIONS.entries()) {
+    keyboard.text(label, `rentang:${label}`);
+    if (i % 3 === 2) keyboard.row();
+  }
+  return keyboard;
+}
 
 export function createBot(o: BotOptions): Bot {
   const { storage, extractor } = o;
@@ -95,6 +106,30 @@ export function createBot(o: BotOptions): Bot {
       await ctx.reply(formatSummary(transactions, period, invalidRows));
     } catch (e) {
       console.error("Ringkasan gagal:", e);
+      await ctx.reply(COMMAND_FAILED);
+    }
+  });
+
+  group.command("transaksi", async (ctx) => {
+    try {
+      const today = toWibDate(ctx.msg.date);
+      const range = parseDateRange(ctx.match, today);
+      if (range === "tooLong") {
+        await ctx.reply("Rentangnya maksimal 3 bulan ke belakang. Contoh: /transaksi 3 bulan");
+        return;
+      }
+      if (range === "future") {
+        await ctx.reply("Tanggal itu belum lewat. Contoh: /transaksi 28 atau /transaksi 10-12");
+        return;
+      }
+      if (range === "invalid") {
+        await ctx.reply("Rentang waktunya tidak terbaca. Contoh: /transaksi 7 hari, /transaksi 28, /transaksi 10-12, atau /transaksi 28/11 - 3/12");
+        return;
+      }
+      const { transactions, invalidRows } = await storage.getAll();
+      await ctx.reply(formatRecentTransactions(transactions, range, today, invalidRows), { reply_markup: rangeKeyboard() });
+    } catch (e) {
+      console.error("Daftar transaksi gagal:", e);
       await ctx.reply(COMMAND_FAILED);
     }
   });
@@ -334,6 +369,14 @@ export function createBot(o: BotOptions): Bot {
         }
         const refreshed = await buildAllocationView(today);
         await ctx.editMessageText(refreshed.text, { reply_markup: refreshed.keyboard });
+        return await ctx.answerCallbackQuery();
+      }
+      if (action === "rentang") {
+        const today = toWibDate(Math.floor(Date.now() / 1000));
+        const range = parseDateRange(id, today);
+        if (typeof range === "string") return await ctx.answerCallbackQuery({ text: "Tombol ini sudah tidak berlaku. Kirim /transaksi lagi.", show_alert: true });
+        const { transactions, invalidRows } = await storage.getAll();
+        await ctx.editMessageText(formatRecentTransactions(transactions, range, today, invalidRows), { reply_markup: rangeKeyboard() });
         return await ctx.answerCallbackQuery();
       }
       if (action === "asethapus" || action === "asetbatal") {

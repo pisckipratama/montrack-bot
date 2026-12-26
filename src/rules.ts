@@ -4,9 +4,9 @@ import { markerIndexes, isOwnTransfer, MARKER_PATTERN, markAccounts, type Accoun
 import { findAmounts, type AmountMatch } from "./amount.ts";
 import { parseDate, shiftDays } from "./date.ts";
 
-const MONTHS = ["jan", "feb", "mar", "apr", "mei", "jun", "jul", "agu", "sep", "okt", "nov", "des"];
+export const MONTHS = ["jan", "feb", "mar", "apr", "mei", "jun", "jul", "agu", "sep", "okt", "nov", "des"];
 const WEEKDAYS = ["minggu", "senin", "selasa", "rabu", "kamis", "jumat", "sabtu"];
-const MONTH_PATTERN = "jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|juni?|juli?|agu(?:stus|s)?|sept?(?:ember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?";
+export const MONTH_PATTERN = "jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|juni?|juli?|agu(?:stus|s)?|sept?(?:ember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?";
 
 const FROM_SAVINGS_PATTERN = /\b(?:pakai|pake|dari|ambil|pakek)\s+(?:uang\s+|dana\s+)?tabungan\b/iu;
 export const SAVING_PATTERN = /\b(?:nabung|menabung|ditabung|tabung|setor tabungan)\b/iu;

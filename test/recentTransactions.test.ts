@@ -1,0 +1,59 @@
+import { expect, test } from "vitest";
+import { formatRecentTransactions, parseDateRange, RANGE_OPTIONS } from "../src/recentTransactions.ts";
+import { makeTransaction } from "./helpers.ts";
+
+const TODAY = "2027-05-31";
+
+test.each([
+  ["", "2027-05-31"], ["hari ini", "2027-05-31"], ["3 hari", "2027-05-29"], ["7hari", "2027-05-25"],
+  ["7 hari ke belakang", "2027-05-25"], ["7 Hari terakhir", "2027-05-25"], ["2 minggu", "2027-05-18"], ["seminggu", "2027-05-25"],
+  ["1 bulan", "2027-05-01"], ["sebulan", "2027-05-01"], ["3 bulan", "2027-03-01"], ["90 hari", "2027-03-03"],
+])("parseDateRange %s", (text, start) => expect(parseDateRange(text, TODAY)).toEqual({ start, end: TODAY }));
+
+test.each(["4 bulan", "120 hari", "14 minggu", "28/12", "1/2 - 5/2"])("parseDateRange menolak lebih dari 3 bulan: %s", (text) => expect(parseDateRange(text, TODAY)).toBe("tooLong"));
+test.each(["0", "0 hari", "-3", "xyz", "3 tahun", "3 hari lalu", "9999", "32", "10-0", "10-40", "20/5 - 10/5", "10 12"])("parseDateRange tidak membaca: %s", (text) => expect(parseDateRange(text, TODAY)).toBe("invalid"));
+test.each([
+  ["28", "2026-11-28", "2026-11-28"], ["tgl 28 saja", "2026-11-28", "2026-11-28"], ["26", "2026-12-26", "2026-12-26"], ["kemarin", "2026-12-25", "2026-12-25"],
+  ["3", "2026-12-03", "2026-12-03"], ["28 nov", "2026-11-28", "2026-11-28"], ["28 November 2026", "2026-11-28", "2026-11-28"], ["2026-12-10", "2026-12-10", "2026-12-10"],
+  ["10-12", "2026-12-10", "2026-12-12"], ["tgl 10-12", "2026-12-10", "2026-12-12"], ["10 sampai 12", "2026-12-10", "2026-12-12"], ["dari tanggal 10 s/d 12", "2026-12-10", "2026-12-12"],
+  ["10-12 nov", "2026-11-10", "2026-11-12"], ["10-12/11", "2026-11-10", "2026-11-12"], ["28-3", "2026-11-28", "2026-12-03"], ["28/11 - 3/12", "2026-11-28", "2026-12-03"],
+  ["28 nov - 3 des", "2026-11-28", "2026-12-03"], ["28/11-3", "2026-11-28", "2026-12-03"], ["20/12 - 5/1", "2026-12-20", "2026-12-26"], ["20-31", "2026-12-20", "2026-12-26"],
+  ["10 - hari ini", "2026-12-10", "2026-12-26"], ["2026-12-10 - 2026-12-12", "2026-12-10", "2026-12-12"],
+])("tanggal tertentu: %s", (text, start, end) => expect(parseDateRange(text, "2026-12-26")).toEqual({ start, end }));
+
+test("tanggal yang belum lewat dan pergantian tahun", () => {
+  expect(parseDateRange("28/12/2026", "2026-12-26")).toBe("future");
+  expect(parseDateRange("20/12 - 5/1", "2027-01-10")).toEqual({ start: "2026-12-20", end: "2027-01-05" });
+  expect(parseDateRange("28", "2027-01-10")).toEqual({ start: "2026-12-28", end: "2026-12-28" });
+});
+
+test("judul menyebut tanggalnya bila bukan sampai hari ini", () => {
+  const t = [makeTransaction({ date: "2027-01-05" })];
+  expect(formatRecentTransactions(t, { start: "2027-01-05", end: "2027-01-05" }, "2027-01-06")).toContain("🧾 Transaksi 5 Jan 2027\n");
+  expect(formatRecentTransactions(t, { start: "2027-01-04", end: "2027-01-05" }, "2027-01-06")).toContain("🧾 Transaksi 4 Jan 2027 – 5 Jan 2027 (2 hari)\n");
+});
+
+test("semua tombol rentang terbaca", () => {
+  for (const label of RANGE_OPTIONS) expect(parseDateRange(label, TODAY)).toBeTypeOf("object");
+  expect(parseDateRange("3 bulan", "2027-01-15")).toEqual({ start: "2026-10-16", end: "2027-01-15" });
+});
+
+test("jumlah dan rata-rata; dibayar dari tabungan dipisah dan tanggal di luar rentang diabaikan", () => {
+  const text = formatRecentTransactions([
+    makeTransaction({ date: "2027-01-01", amount: 999_999 }), makeTransaction({ date: "2027-01-04", amount: 10_000 }),
+    makeTransaction({ date: "2027-01-06", amount: 25_000 }), makeTransaction({ date: "2027-01-06", amount: 3_000_000, fundSource: "tabungan" }),
+    makeTransaction({ date: "2027-01-05", type: "pemasukan", amount: 500_000 }), makeTransaction({ date: "2027-01-07", amount: 999_999 }),
+  ], { start: "2027-01-04", end: "2027-01-06" }, "2027-01-06", [9]);
+  expect(text).toContain("Jumlah: 4 transaksi");
+  expect(text).toContain("🔴 Pengeluaran: 2 transaksi\nTotal: Rp35.000\nRata-rata per transaksi: Rp17.500\nRata-rata per hari: Rp11.667\n");
+  expect(text).toContain("💰 Dibayar dari tabungan: 1 transaksi\nTotal: Rp3.000.000\n\n🟢 Pemasukan: 1 transaksi");
+  expect(text).not.toContain("Ditabung");
+  expect(text).toContain("tab Transaksi: 9");
+});
+
+test("rata-rata per hari dihitung sejak catatan pertama", () => {
+  const text = formatRecentTransactions([makeTransaction({ date: "2027-01-05", amount: 10_000 }), makeTransaction({ date: "2027-01-06", amount: 30_000 })], { start: "2026-12-31", end: "2027-01-06" }, "2027-01-06");
+  expect(text).toContain("Rata-rata per hari: Rp20.000 (dibagi 2 hari, sejak catatan pertama)");
+});
+
+test("rentang tanpa transaksi", () => expect(formatRecentTransactions([], { start: TODAY, end: TODAY }, TODAY)).toContain("Belum ada transaksi"));

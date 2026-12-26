@@ -4,7 +4,7 @@ import type { Account } from "./model.ts";
 export const DEFAULT_ACCOUNTS: string[][] = [
   ["BNI", "Bank", "", ""],
   ["Mandiri", "Bank", "", "livin"],
-  ["Jago", "Bank", "", "bank jago"],
+  ["Jago", "Bank", "", "bank jago", "jago"],
   ["SuperBank", "Bank", "", "super bank", "supa"],
   ["BSI", "Bank", "", "byond"],
   ["GoPay", "E-wallet", "", "go pay, go-pay"],
