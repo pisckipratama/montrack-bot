@@ -175,6 +175,20 @@ test("/transaksi: hari ini, rentang lewat tombol, dan batas 3 bulan", async () =
     await chat("/transaksi xyz", command);
     expect(sentTexts().at(-1)).toContain("tidak terbaca");
     expect(store.transactions).toHaveLength(2);
+
+    aiFindings = [makeFinding({ description: "kopi", amount: 30000, category: categoryByName("Coffee & Hangout"), date: "2027-01-05" })];
+    await chat("b");
+    await chat("/transaksi coffee & hangout 5 januari", command);
+    expect(sentTexts().at(-1)).toContain("Transaksi Coffee & Hangout 5 Jan 2027\n\nJumlah: 1 transaksi");
+    expect(sentTexts().at(-1)).toContain("• Rp30.000 · kopi");
+    expect(Math.max(...lastButtons().map((x) => Buffer.byteLength(x.callback_data)))).toBeLessThanOrEqual(64);
+    // Tombol rentang tetap di anggaran yang sama.
+    await pressButton(lastButtons()[2]!.callback_data);
+    expect(sent.findLast((k) => k.method === "editMessageText")!.p.text).toContain("Transaksi Coffee & Hangout 7 hari terakhir");
+    await chat("/transaksi 7 hari", command);
+    expect(sentTexts().at(-1)).toContain("Jumlah: 3 transaksi");
+    await chat("/transaksi food xyz", command);
+    expect(sentTexts().at(-1)).toContain("Rentang waktunya tidak terbaca");
   } finally { vi.useRealTimers(); }
 });
 

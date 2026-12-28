@@ -68,12 +68,15 @@ export function formatBudgetList(transactions: Transaction[], budgetItems: Budge
   return [...lines, "", example].join("\n");
 }
 
+/** "Coffee & Hangout", "coffee dan hangout", dan "coffee hangout" dianggap sama. */
+const normalizeName = (name: string) => name.toLowerCase().replace(/&|\b(?:dan|and)\b/gu, " ").replace(/\s+/gu, " ").trim();
+
 /** Mencari kategori dari tulisan pengguna: nama persis dulu, lalu awalan yang hanya cocok dengan satu kategori. */
 export function findCategoryByName(name: string, categories: Category[]): Category | null {
-  const n = name.trim().toLowerCase();
+  const n = normalizeName(name);
   if (!n) return null;
-  const exactMatch = categories.find((k) => k.name.toLowerCase() === n);
-  const prefixMatches = categories.filter((k) => k.name.toLowerCase().startsWith(n));
+  const exactMatch = categories.find((k) => normalizeName(k.name) === n);
+  const prefixMatches = categories.filter((k) => normalizeName(k.name).startsWith(n));
   return exactMatch ?? (prefixMatches.length === 1 ? prefixMatches[0]! : null);
 }
 

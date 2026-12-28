@@ -82,6 +82,7 @@ Sumber: `Piscki Home Sweet Home 2026.xlsx` dan `Allocation Piscki & Aulia.xlsx`.
 | F28 | Sumber dana transaksi | baru | "bensin 50rb pakai BNI" mencatat BNI; bisa dipilih lewat tombol |
 | F29 | Pengeluaran per sumber dana | baru | Terlihat di `/ringkasan` dan tab `Ringkasan` |
 | F30 | Jumlah dan rata-rata transaksi per rentang waktu | baru | `/transaksi` untuk hari ini, `/transaksi 7 hari` untuk rentang lain, dan `/transaksi 28` atau `/transaksi 10-12` untuk tanggal tertentu, sampai 3 bulan ke belakang; rentang juga bisa dipilih lewat tombol |
+| F31 | Transaksi per anggaran | baru | `/transaksi coffee & hangout 25 desember` menampilkan jumlah, total, dan rincian satu kategori; pilihan waktunya sama dengan F30, dan tanpa waktu berarti hari ini. Alias: `jajan` (Coffee & Hangout), `makan` (Food), `belanja` (Groceries) |
 
 ### Fase 3: struk dan rekomendasi AI
 

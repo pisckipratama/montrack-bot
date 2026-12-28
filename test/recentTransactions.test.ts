@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { formatRecentTransactions, parseDateRange, RANGE_OPTIONS } from "../src/recentTransactions.ts";
-import { makeTransaction } from "./helpers.ts";
+import { formatRecentTransactions, parseCategoryQuery, parseDateRange, RANGE_OPTIONS } from "../src/recentTransactions.ts";
+import { CATEGORIES, makeTransaction } from "./helpers.ts";
 
 const TODAY = "2027-05-31";
 
@@ -57,3 +57,57 @@ test("rata-rata per hari dihitung sejak catatan pertama", () => {
 });
 
 test("rentang tanpa transaksi", () => expect(formatRecentTransactions([], { start: TODAY, end: TODAY }, TODAY)).toContain("Belum ada transaksi"));
+
+test.each([
+  ["coffee & hangout 25 desember", "Coffee & Hangout", "2026-12-25", "2026-12-25"], ["Coffee dan Hangout 25/12", "Coffee & Hangout", "2026-12-25", "2026-12-25"],
+  ["coffee hangout 10-12", "Coffee & Hangout", "2026-12-10", "2026-12-12"], ["coffee 7 hari", "Coffee & Hangout", "2026-12-22", "2026-12-28"],
+  ["food", "Food", "2026-12-28", "2026-12-28"], ["food kemarin", "Food", "2026-12-27", "2026-12-27"], ["food di tanggal 25", "Food", "2026-12-25", "2026-12-25"],
+  ["food dari 28 nov sampai 3 des", "Food", "2026-11-28", "2026-12-03"], ["7 hari food", "Food", "2026-12-22", "2026-12-28"], ["25 des home loan bill", "Home Loan Bill", "2026-12-25", "2026-12-25"],
+])("kategori dan waktu: %s", (text, name, start, end) => {
+  const query = parseCategoryQuery(text, CATEGORIES, "2026-12-28");
+  expect([query?.category.name, query?.range]).toEqual([name, { start, end }]);
+});
+
+test("kategori tanpa waktu yang benar, dan kategori yang tidak dikenal atau ambigu", () => {
+  expect(parseCategoryQuery("food xyz", CATEGORIES, TODAY)?.range).toBe("invalid");
+  expect(parseCategoryQuery("food 4 bulan", CATEGORIES, TODAY)?.range).toBe("tooLong");
+  for (const text of ["", "xyz", "xyz 7 hari", "c 7 hari", "3 tahun"]) expect(parseCategoryQuery(text, CATEGORIES, TODAY)).toBeNull();
+});
+
+test("satu kategori: hanya kategori itu yang dihitung dan dirinci, terbaru di atas", () => {
+  const all = [
+    makeTransaction({ date: "2027-01-04", amount: 5_000 }), makeTransaction({ date: "2027-01-05", amount: 20_000, category: "Coffee & Hangout", description: "kopi" }),
+    makeTransaction({ date: "2027-01-06", amount: 40_000, category: "Coffee & Hangout", description: "kafe", fundSource: "tabungan" }),
+  ];
+  const range = { start: "2027-01-03", end: "2027-01-06" };
+  const text = formatRecentTransactions(all, range, "2027-01-06", [], "Coffee & Hangout");
+  expect(text).toContain("🧾 Transaksi Coffee & Hangout 4 hari terakhir");
+  expect(text).toContain("Jumlah: 2 transaksi");
+  // Pembaginya sejak catatan pertama dari semua kategori, bukan sejak kopi pertama.
+  expect(text).toContain("Rata-rata per hari: Rp6.667 (dibagi 3 hari");
+  expect(text).toContain("Rincian:\n• 6 Jan 2027 · Rp40.000 · kafe (dari tabungan)\n• 5 Jan 2027 · Rp20.000 · kopi");
+  expect(formatRecentTransactions(all, range, "2027-01-06")).not.toContain("Rincian");
+  expect(formatRecentTransactions(all, range, "2027-01-06", [], "Laundry")).toContain("Belum ada transaksi Laundry di rentang ini.");
+});
+
+test("rincian yang panjang dibatasi supaya muat di satu pesan Telegram", () => {
+  const all = Array.from({ length: 25 }, () => makeTransaction({ description: "x".repeat(500) }));
+  const text = formatRecentTransactions(all, { start: "2027-01-05", end: "2027-01-05" }, "2027-01-05", [], "Food");
+  expect(text).toContain("Jumlah: 25 transaksi");
+  expect(text).toContain("… dan 5 transaksi yang lebih lama");
+  expect(text.length).toBeLessThan(4096);
+});
+
+test.each([
+  ["jajan 26 des", "Coffee & Hangout", "2026-12-26", "2026-12-26"], ["makan 24-26 des", "Food", "2026-12-24", "2026-12-26"],
+  ["belanja 25 des", "Groceries", "2026-12-25", "2026-12-25"], ["Jajan", "Coffee & Hangout", "2026-12-28", "2026-12-28"], ["7 hari belanja", "Groceries", "2026-12-22", "2026-12-28"],
+])("alias kategori: %s", (text, name, start, end) => {
+  const categories = CATEGORIES.map((k) => (k.name === "Supplies" ? { ...k, name: "Groceries" } : k));
+  const query = parseCategoryQuery(text, categories, "2026-12-28");
+  expect([query?.category.name, query?.range]).toEqual([name, { start, end }]);
+});
+
+test("alias mengikuti nama bawaan, dan kalah dari kategori dengan nama yang sama", () => {
+  expect(parseCategoryQuery("belanja", CATEGORIES, TODAY)?.category.name).toBe("Supplies");
+  expect(parseCategoryQuery("belanja", [...CATEGORIES, { ...CATEGORIES[0]!, name: "Belanja" }], TODAY)?.category.name).toBe("Belanja");
+});

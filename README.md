@@ -70,6 +70,8 @@ Send `/id` in the group, set `ALLOWED_CHAT_ID` in `.env` to the returned value, 
 | `/transaksi` | Show the number of transactions today, with their totals and averages |
 | `/transaksi 7 hari` | Show the same figures for a recent range, in days (`hari`), weeks (`minggu`), or months (`bulan`), up to 3 months back |
 | `/transaksi 28` or `/transaksi 10-12` | Show the same figures for a specific date or date range; a month can be added, as in `10-12 nov` or `28/11 - 3/12` |
+| `/transaksi coffee & hangout 25 des` | Show and list the transactions of one budget category; accepts the same dates and ranges as above, and defaults to today |
+| `/transaksi jajan 26 des` | Same as above, using an alias: `jajan` for Coffee & Hangout, `makan` for Food, `belanja` for Groceries |
 | `/anggaran` | Show the remaining budget for each category |
 | `/anggaran food 1,5jt` | Set a category budget, effective from the current period |
 | `/alokasi` | Show the salary allocation by recipient, with buttons to mark completed transfers |
