@@ -1,12 +1,12 @@
 import { Bot, GrammyError, InlineKeyboard, type BotConfig, type Context } from "grammy";
-import { remainingBudgetLines, formatAllocationList, formatBudgetList, findCategoryByName, budgetItemKey, activeBudgetItems, isTransferred, calculateBudgetStatuses, type BudgetStatus } from "./budget.ts";
+import { budgetInfoLines, remainingBudgetLines, formatAllocationList, formatBudgetList, findCategoryByName, budgetItemKey, activeBudgetItems, isTransferred, calculateBudgetStatuses, type BudgetStatus } from "./budget.ts";
 import { parseAssets, formatAssetList, formatAssetCard } from "./assets.ts";
 import type { TransactionExtractor } from "./extractor.ts";
 import type { Asset, Category, Storage, TransactionChanges, Account, Transaction } from "./model.ts";
 import { parseAmount, formatRupiah, findAmounts } from "./amount.ts";
-import { getCurrentPeriod } from "./period.ts";
+import { getCurrentPeriod, type Period } from "./period.ts";
 import { formatSummary } from "./summary.ts";
-import { formatRecentTransactions, parseCategoryQuery, parseDateRange, RANGE_OPTIONS } from "./recentTransactions.ts";
+import { formatRecentTransactions, parseDateRange, parseFilterQuery, RANGE_OPTIONS, type TransactionFilter } from "./recentTransactions.ts";
 import { parseDate, formatDate, toWibDate } from "./date.ts";
 
 export interface BotOptions {
@@ -69,16 +69,18 @@ Catat aset (nilai saat ini):
 • tabungan dana ketenangan 5jt di BSI
 
 /ringkasan – total sejak gajian terakhir
-/transaksi – jumlah dan rata-rata hari ini; waktu lain dengan /transaksi 7 hari, /transaksi 28, atau /transaksi 10-12 (maksimal 3 bulan ke belakang)
-/transaksi food 7 hari – rincian satu anggaran; waktunya sama seperti di atas. Bisa juga jajan (Coffee & Hangout), makan (Food), dan belanja (Groceries)
+/transaksi – jumlah, rata-rata, dan sisa anggaran hari ini; waktu lain dengan /transaksi 7 hari, /transaksi 28, atau /transaksi 10-12 (maksimal 3 bulan ke belakang)
+/transaksi food 7 hari – rincian satu anggaran; waktunya sama seperti di atas. Bisa juga jajan (Coffee & Hangout), makan (Food), belanja (Groceries), dan pegangan piscki (Others)
+/transaksi cash 28 des – rincian satu sumber dana, misalnya cash, BNI, Jago, atau Super Bank
 /anggaran – sisa anggaran; ubah dengan /anggaran food 1,5jt
 /alokasi – pembagian gaji, dan tandai yang sudah ditransfer
 /aset – daftar aset per lokasi`;
 
-function rangeKeyboard(category = ""): InlineKeyboard {
+function rangeKeyboard(filter: TransactionFilter | null): InlineKeyboard {
+  const action = filter?.kind === "account" ? "rentangrek" : "rentang";
   const keyboard = new InlineKeyboard();
   for (const [i, label] of RANGE_OPTIONS.entries()) {
-    keyboard.text(label, category ? `rentang:${label}:${category}` : `rentang:${label}`);
+    keyboard.text(label, filter ? `${action}:${label}:${filter.name}` : `${action}:${label}`);
     if (i % 3 === 2) keyboard.row();
   }
   return keyboard;
@@ -111,20 +113,37 @@ export function createBot(o: BotOptions): Bot {
     }
   });
 
+  async function buildTransactionReport(range: Period, today: string, filter: TransactionFilter | null): Promise<string> {
+    const { transactions, invalidRows } = await storage.getAll();
+    let budgetLines: string[] = [];
+    // Anggaran diset per kategori, jadi tidak ada sisa anggaran untuk satu sumber dana.
+    if (filter?.kind !== "account") {
+      try {
+        const [budgetItems, categories, paydays] = await Promise.all([storage.getBudgetItems(), storage.getCategories(), storage.getPaydays()]);
+        budgetLines = budgetInfoLines(transactions, budgetItems, categories, getCurrentPeriod(range.end, paydays), filter?.name);
+      } catch (e) {
+        // Anggaran hanya pelengkap: isi tab Anggaran yang salah tidak boleh menggagalkan daftar transaksi.
+        console.error("Info anggaran tidak terhitung:", e);
+        budgetLines = ["⚠️ Info anggaran belum bisa dihitung."];
+      }
+    }
+    return formatRecentTransactions(transactions, range, today, invalidRows, filter, budgetLines);
+  }
+
   group.command("transaksi", async (ctx) => {
     try {
       const today = toWibDate(ctx.msg.date);
       let range = parseDateRange(ctx.match, today);
-      let category = "";
+      let filter: TransactionFilter | null = null;
       if (range === "invalid") {
-        const categories = await storage.getCategories();
-        const query = parseCategoryQuery(ctx.match, categories, today);
+        const [categories, accounts] = await Promise.all([storage.getCategories(), storage.getAccounts()]);
+        const query = parseFilterQuery(ctx.match, categories, accounts, today);
         if (!query) {
-          await ctx.reply(`Anggaran atau rentang waktunya tidak terbaca. Contoh: /transaksi 7 hari, /transaksi 10-12, atau /transaksi coffee & hangout 25 des\n\nNama anggaran: ${categories.map((k) => k.name).join(", ")}`);
+          await ctx.reply(`Anggaran, sumber dana, atau rentang waktunya tidak terbaca. Contoh: /transaksi 7 hari, /transaksi coffee & hangout 25 des, atau /transaksi cash 10-12\n\nNama anggaran: ${categories.map((k) => k.name).join(", ")}\n\nSumber dana: ${accounts.map((a) => a.name).join(", ")}`);
           return;
         }
         range = query.range;
-        category = query.category.name;
+        filter = query.filter;
       }
       if (range === "tooLong") {
         await ctx.reply("Rentangnya maksimal 3 bulan ke belakang. Contoh: /transaksi 3 bulan");
@@ -138,8 +157,7 @@ export function createBot(o: BotOptions): Bot {
         await ctx.reply("Rentang waktunya tidak terbaca. Contoh: /transaksi 7 hari, /transaksi 28, /transaksi 10-12, atau /transaksi 28/11 - 3/12");
         return;
       }
-      const { transactions, invalidRows } = await storage.getAll();
-      await ctx.reply(formatRecentTransactions(transactions, range, today, invalidRows, category), { reply_markup: rangeKeyboard(category) });
+      await ctx.reply(await buildTransactionReport(range, today, filter), { reply_markup: rangeKeyboard(filter) });
     } catch (e) {
       console.error("Daftar transaksi gagal:", e);
       await ctx.reply(COMMAND_FAILED);
@@ -383,12 +401,12 @@ export function createBot(o: BotOptions): Bot {
         await ctx.editMessageText(refreshed.text, { reply_markup: refreshed.keyboard });
         return await ctx.answerCallbackQuery();
       }
-      if (action === "rentang") {
+      if (action === "rentang" || action === "rentangrek") {
         const today = toWibDate(Math.floor(Date.now() / 1000));
         const range = parseDateRange(id, today);
         if (typeof range === "string") return await ctx.answerCallbackQuery({ text: "Tombol ini sudah tidak berlaku. Kirim /transaksi lagi.", show_alert: true });
-        const { transactions, invalidRows } = await storage.getAll();
-        await ctx.editMessageText(formatRecentTransactions(transactions, range, today, invalidRows, value), { reply_markup: rangeKeyboard(value) });
+        const filter: TransactionFilter | null = value ? { kind: action === "rentangrek" ? "account" : "category", name: value } : null;
+        await ctx.editMessageText(await buildTransactionReport(range, today, filter), { reply_markup: rangeKeyboard(filter) });
         return await ctx.answerCallbackQuery();
       }
       if (action === "asethapus" || action === "asetbatal") {

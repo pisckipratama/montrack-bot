@@ -68,6 +68,29 @@ export function formatBudgetList(transactions: Transaction[], budgetItems: Budge
   return [...lines, "", example].join("\n");
 }
 
+/** Anggaran yang diset dan sisanya untuk satu kategori, atau total semua pengeluaran bila category kosong. Selalu dihitung satu periode penuh. */
+export function budgetInfoLines(transactions: Transaction[], budgetItems: BudgetItem[], categories: Category[], period: Period, category = ""): string[] {
+  const typeByCategory = new Map(categories.map((k) => [k.name, k.type]));
+  const type = typeByCategory.get(category);
+  if (type === "pemasukan") return [];
+  const statuses = calculateBudgetStatuses(transactions, budgetItems, period)
+    .filter((s) => (category ? s.category === category : typeByCategory.get(s.category) !== "tabungan"));
+  const dates = `(${formatDate(period.start)} – ${formatDate(period.end)})`;
+  const label = category || "total";
+  if (!statuses.length) return [`📒 Anggaran ${label} belum diisi ${dates}`];
+  const total = statuses.reduce<BudgetStatus>((n, s) => ({ ...n, budget: n.budget + s.budget, used: n.used + s.used }), { category: label, budget: 0, used: 0 });
+  const remaining = total.budget - total.used;
+  if (type === "tabungan") {
+    return [`🎯 Target ${label} ${dates}`, `Diset: ${formatRupiah(total.budget)}`, `Terkumpul: ${formatRupiah(total.used)}`, remaining > 0 ? `Kurang: ${formatRupiah(remaining)}` : "Target tercapai"];
+  }
+  return [
+    `📒 Anggaran ${label} ${dates}`,
+    `Diset: ${formatRupiah(total.budget)}`,
+    `Terpakai: ${formatRupiah(total.used)} (${percentUsed(total)}%)`,
+    remaining >= 0 ? `Sisa: ${formatRupiah(remaining)}` : `🚨 Lewat anggaran: ${formatRupiah(-remaining)}`,
+  ];
+}
+
 /** "Coffee & Hangout", "coffee dan hangout", dan "coffee hangout" dianggap sama. */
 const normalizeName = (name: string) => name.toLowerCase().replace(/&|\b(?:dan|and)\b/gu, " ").replace(/\s+/gu, " ").trim();
 

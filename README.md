@@ -71,13 +71,16 @@ Send `/id` in the group, set `ALLOWED_CHAT_ID` in `.env` to the returned value, 
 | `/transaksi 7 hari` | Show the same figures for a recent range, in days (`hari`), weeks (`minggu`), or months (`bulan`), up to 3 months back |
 | `/transaksi 28` or `/transaksi 10-12` | Show the same figures for a specific date or date range; a month can be added, as in `10-12 nov` or `28/11 - 3/12` |
 | `/transaksi coffee & hangout 25 des` | Show and list the transactions of one budget category; accepts the same dates and ranges as above, and defaults to today |
-| `/transaksi jajan 26 des` | Same as above, using an alias: `jajan` for Coffee & Hangout, `makan` for Food, `belanja` for Groceries |
+| `/transaksi jajan 26 des` | Same as above, using an alias: `jajan` for Coffee & Hangout, `makan` for Food, `belanja` for Groceries, `pegangan piscki` for Others |
+| `/transaksi cash 28 des` | Show and list the transactions of one funding source, using a name or keyword from the `Rekening` sheet |
 | `/anggaran` | Show the remaining budget for each category |
 | `/anggaran food 1,5jt` | Set a category budget, effective from the current period |
 | `/alokasi` | Show the salary allocation by recipient, with buttons to mark completed transfers |
 | `/aset` | List assets and totals by location |
 | `/bantuan` | Show usage examples |
 | `/id` | Show the ID of the current chat |
+
+`/transaksi` also shows the budget that was set, the amount used, and the amount remaining. These figures always cover the full payday-to-payday period containing the last date of the report, not just the selected dates. Without a category, they show the total expense budget. Reports for a funding source omit them, because budgets are set per category.
 
 ### Categories
 

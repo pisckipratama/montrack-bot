@@ -1,4 +1,4 @@
-import type { Category, Transaction } from "./model.ts";
+import type { Account, Category, Transaction } from "./model.ts";
 import type { Period } from "./period.ts";
 import { formatRupiah } from "./amount.ts";
 import { findCategoryByName } from "./budget.ts";
@@ -95,6 +95,7 @@ const CATEGORY_ALIASES = new Map([
   ["jajan", ["Coffee & Hangout"]],
   ["makan", ["Food"]],
   ["belanja", ["Groceries", "Supplies"]],
+  ["pegangan piscki", ["Others"]],
 ]);
 
 /** Nama kategori yang asli didahulukan, supaya kategori baru bernama "Belanja" tidak tertutup alias. */
@@ -103,16 +104,34 @@ function findCategoryByNameOrAlias(name: string, categories: Category[]): Catego
   return findCategoryByName(name, categories) ?? targets.map((x) => categories.find((k) => k.name === x)).find(Boolean) ?? null;
 }
 
-/** Membaca kategori di awal atau di akhir, misalnya "food 7 hari" atau "7 hari food". Tanpa waktu berarti hari ini. */
-export function parseCategoryQuery(text: string, categories: Category[], today: string): { category: Category; range: DateRangeResult } | null {
+/** Mencari rekening dari nama atau kata_kunci-nya. Spasi diabaikan: "super bank" sama dengan "SuperBank". */
+function findAccountByName(name: string, accounts: Account[]): Account | null {
+  const compact = (s: string) => s.toLowerCase().replace(/[\s-]+/gu, "");
+  const terms = [name, name.replace(/^(?:(?:pakai|pake|dari|rekening|rek|bank)\s+)+/iu, "")].map(compact);
+  return accounts.find((a) => [a.name, ...a.keywords].some((k) => terms.includes(compact(k)))) ?? null;
+}
+
+/** Saringan untuk /transaksi: satu kategori atau satu sumber dana. */
+export interface TransactionFilter { kind: "category" | "account"; name: string }
+
+function findFilter(name: string, categories: Category[], accounts: Account[]): TransactionFilter | null {
+  const category = findCategoryByNameOrAlias(name, categories);
+  // Nama rekening yang persis lebih kuat daripada singkatan kategori, tetapi kalah dari nama kategori yang persis.
+  const account = category?.name.toLowerCase() === name.toLowerCase() ? null : findAccountByName(name, accounts);
+  if (account) return { kind: "account", name: account.name };
+  return category && { kind: "category", name: category.name };
+}
+
+/** Membaca kategori atau sumber dana di awal atau di akhir, misalnya "food 7 hari" atau "28 des cash". Tanpa waktu berarti hari ini. */
+export function parseFilterQuery(text: string, categories: Category[], accounts: Account[], today: string): { filter: TransactionFilter; range: DateRangeResult } | null {
   const words = text.trim().split(/\s+/u);
   // Nama terpanjang dicoba dulu, supaya kata milik nama kategori tidak ikut dibaca sebagai waktu.
   for (let length = words.length; length > 0; length--) {
     for (const start of new Set([0, words.length - length])) {
-      const category = findCategoryByNameOrAlias(words.slice(start, start + length).join(" "), categories);
-      if (!category) continue;
+      const filter = findFilter(words.slice(start, start + length).join(" "), categories, accounts);
+      if (!filter) continue;
       const rest = [...words.slice(0, start), ...words.slice(start + length)].join(" ").replace(/^(?:di|pada|selama)\s+/iu, "");
-      return { category, range: parseDateRange(rest, today) };
+      return { filter, range: parseDateRange(rest, today) };
     }
   }
   return null;
@@ -122,18 +141,21 @@ const countDays = (start: string, end: string) => toSerial(end) - toSerial(start
 
 const shorten = (text: string) => (text.length > MAX_DESCRIPTION ? `${text.slice(0, MAX_DESCRIPTION - 1)}…` : text);
 
-/** Jumlah dan rata-rata transaksi pada satu rentang tanggal. Bila kategori dipilih, transaksinya juga dirinci. */
-export function formatRecentTransactions(allTransactions: Transaction[], range: Period, today: string, invalidRows: number[] = [], category = ""): string {
+/** Jumlah dan rata-rata transaksi pada satu rentang tanggal. Bila kategori atau sumber dana dipilih, transaksinya juga dirinci. */
+export function formatRecentTransactions(allTransactions: Transaction[], range: Period, today: string, invalidRows: number[] = [], filter: TransactionFilter | null = null, budgetLines: string[] = []): string {
   const days = countDays(range.start, range.end);
-  const transactions = allTransactions.filter((t) => t.date >= range.start && t.date <= range.end && (!category || t.category === category));
+  const matchesFilter = (t: Transaction) => !filter || (filter.kind === "category" ? t.category === filter.name : t.account.toLowerCase() === filter.name.toLowerCase());
+  const filterLabel = filter?.kind === "account" ? `lewat ${filter.name}` : filter?.name;
+  const transactions = allTransactions.filter((t) => t.date >= range.start && t.date <= range.end && matchesFilter(t));
   const dates = days === 1 ? formatDate(range.end) : `${formatDate(range.start)} – ${formatDate(range.end)}`;
-  const title = category ? `🧾 Transaksi ${category}` : "🧾 Transaksi";
+  const title = filterLabel ? `🧾 Transaksi ${filterLabel}` : "🧾 Transaksi";
   const lines = range.end !== today
     ? [`${title} ${dates}${days > 1 ? ` (${days} hari)` : ""}`]
     : days === 1 ? [`${title} hari ini (${dates})`] : [`${title} ${days} hari terakhir`, dates];
 
-  if (transactions.length === 0) lines.push("", `Belum ada transaksi${category ? ` ${category}` : ""} di rentang ini.`);
-  else {
+  if (transactions.length === 0) lines.push("", `Belum ada transaksi${filterLabel ? ` ${filterLabel}` : ""} di rentang ini.`);
+  if (transactions.length === 0 && budgetLines.length) lines.push("", ...budgetLines);
+  if (transactions.length > 0) {
     lines.push("", `Jumlah: ${transactions.length} transaksi`);
     const addSection = (heading: string, items: Transaction[]): number => {
       if (!items.length) return 0;
@@ -152,11 +174,14 @@ export function formatRecentTransactions(allTransactions: Transaction[], range: 
     addSection("💰 Dibayar dari tabungan", transactions.filter((t) => t.type === "pengeluaran" && t.fundSource === "tabungan"));
     addSection("🟢 Pemasukan", transactions.filter((t) => t.type === "pemasukan"));
     addSection("🔵 Ditabung", transactions.filter((t) => t.type === "tabungan"));
-    if (category) {
+    if (budgetLines.length) lines.push("", ...budgetLines);
+    if (filter) {
       const newestFirst = transactions.toSorted((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
       lines.push("", "Rincian:");
       for (const t of newestFirst.slice(0, MAX_LISTED)) {
-        lines.push(`• ${days > 1 ? `${formatDate(t.date)} · ` : ""}${formatRupiah(t.amount)} · ${shorten(t.description)}${t.type === "pengeluaran" && t.fundSource === "tabungan" ? " (dari tabungan)" : ""}`);
+        const parts = [...(days > 1 ? [formatDate(t.date)] : []), formatRupiah(t.amount), shorten(t.description), ...(filter.kind === "account" ? [t.category] : [])];
+        const mark = t.type === "pemasukan" ? " (pemasukan)" : t.type === "tabungan" ? " (ditabung)" : t.fundSource === "tabungan" ? " (dari tabungan)" : "";
+        lines.push(`• ${parts.join(" · ")}${filter.kind === "account" || t.type === "pengeluaran" ? mark : ""}`);
       }
       if (newestFirst.length > MAX_LISTED) lines.push(`… dan ${newestFirst.length - MAX_LISTED} transaksi yang lebih lama`);
     }

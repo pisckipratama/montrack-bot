@@ -269,3 +269,51 @@ test("alokasi: tandai dan batalkan transfer; status kembali kosong di periode be
     expect(sent.at(-1)!.p.text).toContain("sudah berubah");
   } finally { vi.useRealTimers(); }
 });
+
+test("/transaksi memuat anggaran yang diset dan sisanya untuk satu periode penuh", async () => {
+  const command = { entities: [{ type: "bot_command", offset: 0, length: 10 }] };
+  store.budgetItems = [makeBudgetItem({ amount: 100_000 }), makeBudgetItem({ category: "Laundry", amount: 50_000 }), makeBudgetItem({ category: "Emergency Funds", amount: 500_000 })];
+  aiFindings = [
+    makeFinding({ amount: 30_000 }), makeFinding({ amount: 20_000, date: "2027-01-02" }), makeFinding({ amount: 70_000, fundSource: "tabungan" }),
+    makeFinding({ amount: 200_000, category: categoryByName("Emergency Funds") }),
+  ];
+  await chat("a");
+  await chat("/transaksi food", command);
+  // Terpakai mencakup tanggal 2, walaupun yang dilihat hanya hari ini; yang dibayar dari tabungan tidak memotong.
+  expect(sentTexts().at(-1)).toMatch(/Anggaran Food \(.+\)\nDiset: Rp100\.000\nTerpakai: Rp50\.000 \(50%\)\nSisa: Rp50\.000\n\nRincian:/u);
+  await chat("/transaksi");
+  expect(sentTexts().at(-1)).toMatch(/Anggaran total .+\nDiset: Rp150\.000\nTerpakai: Rp50\.000 \(33%\)\nSisa: Rp100\.000$/u);
+  await chat("/transaksi emergency", command);
+  expect(sentTexts().at(-1)).toMatch(/Target Emergency Funds .+\nDiset: Rp500\.000\nTerkumpul: Rp200\.000\nKurang: Rp300\.000/u);
+  await chat("/transaksi laundry", command);
+  expect(sentTexts().at(-1)).toMatch(/Belum ada transaksi Laundry[^]+Sisa: Rp50\.000$/u);
+  await chat("/transaksi travel", command);
+  expect(sentTexts().at(-1)).toContain("Anggaran Travel belum diisi");
+  await chat("/transaksi freelance", command);
+  expect(sentTexts().at(-1)).not.toContain("Anggaran");
+  store.budgetItems[0]!.amount = 40_000;
+  await chat("/transaksi food", command);
+  expect(sentTexts().at(-1)).toContain("🚨 Lewat anggaran: Rp10.000");
+  store.getBudgetItems = async () => { throw new Error("tab Anggaran rusak"); };
+  await chat("/transaksi food", command);
+  expect(sentTexts().at(-1)).toMatch(/Jumlah: 2 transaksi[^]+Info anggaran belum bisa dihitung/u);
+});
+
+test("/transaksi per sumber dana, dan tombolnya tetap di sumber dana yang sama", async () => {
+  vi.useFakeTimers({ now: NOW_SECONDS * 1000, toFake: ["Date"] });
+  try {
+    const command = { entities: [{ type: "bot_command", offset: 0, length: 10 }] };
+    aiFindings = [makeFinding({ account: "Cash" }), makeFinding({ account: "Cash", amount: 5_000, date: "2027-01-04" }), makeFinding({ account: "SuperBank", amount: 70_000 })];
+    await chat("a");
+    await chat("/transaksi cash 6 januari", command);
+    expect(sentTexts().at(-1)).toMatch(/Transaksi lewat Cash hari ini[^]+Total: Rp10\.000\n\nRincian:\n• Rp10\.000 · beli batagor · Food$/u);
+    expect(sentTexts().at(-1)).not.toContain("Anggaran");
+    expect(Math.max(...lastButtons().map((x) => Buffer.byteLength(x.callback_data)))).toBeLessThanOrEqual(64);
+    await pressButton(lastButtons()[2]!.callback_data);
+    expect(sent.findLast((k) => k.method === "editMessageText")!.p.text).toMatch(/lewat Cash 7 hari terakhir[^]+Jumlah: 2 transaksi/u);
+    await chat("/transaksi super bank", command);
+    expect(sentTexts().at(-1)).toContain("Total: Rp70.000");
+    await chat("/transaksi xyz", command);
+    expect(sentTexts().at(-1)).toContain("Sumber dana: BNI, Mandiri, Jago");
+  } finally { vi.useRealTimers(); }
+});
